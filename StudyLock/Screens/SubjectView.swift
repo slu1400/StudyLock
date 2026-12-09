@@ -197,7 +197,7 @@ struct LessonPane: View {
         .onAppear(perform: setup)
         .onChange(of: model.mode) { _, m in
             model.markTransition()
-            if m == .pdf { model.core?.reportPage(lessonKey: key, index: pdf.index) } else { model.core?.reportPage(lessonKey: nil, index: nil) }
+            if m == .pdf { model.core?.reportPage(lessonKey: key, index: pdf.index) } else { model.core?.reportPage(lessonKey: key, index: -1) }
         }
         .onDisappear { model.core?.reportPage(lessonKey: nil, index: nil) }
     }
@@ -210,7 +210,7 @@ struct LessonPane: View {
         pdf.index = start
         pdf.onPage = { [weak model] i in model?.core?.reportPage(lessonKey: ref.key, index: i); model?.userActivity() }
         pdf.onActivity = { [weak model] in model?.userActivity() }
-        if model.mode == .pdf { model.core?.reportPage(lessonKey: key, index: start) }
+        if model.mode == .pdf { model.core?.reportPage(lessonKey: key, index: start) } else { model.core?.reportPage(lessonKey: key, index: -1) }
         if let catalog = model.catalog {
             let g = WebGate(navigationDomains: catalog.navigationDomains, resourceDomains: catalog.resourceDomains)
             g.onVideoActivity = { [weak model] in model?.videoActivity() }
@@ -236,6 +236,7 @@ struct LessonPane: View {
             return "بعده اختبار، النجاح فوق \(AR.n(Int(st.passAbovePercent)))٪"
         }
         if p.status.isComplete { return "خلّصت هذا الدرس" }
+        if let m = ref.subject.minLessonMinutes { return "مادة بدون اختبارات، اقعد في الدرس أكثر من \(AR.n(Int(m))) دقايق قبل ما تعلّمه" }
         return "مادة بدون اختبارات، اقعد \(AR.n(Int(st.secondsPerPage))) ثانية على كل صفحة"
     }
 
@@ -410,6 +411,12 @@ struct LessonPane: View {
                             .background(Capsule().fill(Moj.mint)).contentShape(Capsule())
                     }
                     .buttonStyle(.plain).disabled(lessonURL == nil)
+                    Button { if let u = URL(string: "https://chatgpt.com") { gate.webView?.load(URLRequest(url: u)) } } label: {
+                        Text("ChatGPT").mojText(13.5, .regular, Moj.tealDeep)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Capsule().fill(Moj.mint)).contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
                     HStack(spacing: 8) {
                         Image(systemName: "lock").font(.system(size: 12, weight: .semibold)).foregroundStyle(Moj.tealText)
                         Text(gate.currentHost.isEmpty ? (lessonURL?.host ?? "") : gate.currentHost)
@@ -431,11 +438,7 @@ struct LessonPane: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
                 .background(Moj.surfaceSoft)
-                if lessonURL == nil {
-                    Text("ما فيه رابط شرح لهذا الدرس").mojText(16, .regular, Moj.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    WebGateView(gate: gate, startURL: lessonURL)
-                }
+                WebGateView(gate: gate, startURL: lessonURL ?? URL(string: "https://chatgpt.com"))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -451,11 +454,14 @@ struct LessonPane: View {
         let goal = model.state.hourGoal
         let p = model.progress(key)
         let hasTests = ref.subject.hasTests
-        let remainingPages = hasTests ? 0 : model.pagesRemaining(key)
-        let ready = hasTests || remainingPages == 0
+        let timed = ref.subject.minLessonMinutes != nil
+        let remainingSecs = (!hasTests && timed) ? model.lessonSecondsRemaining(key) : 0
+        let remainingPages = (hasTests || timed) ? 0 : model.pagesRemaining(key)
+        let ready = hasTests || (timed ? remainingSecs == 0 : remainingPages == 0)
         let label: String = {
             if !hasTests {
                 if p.status.isComplete { return "خلّصته من قبل" }
+                if remainingSecs > 0 { return "خلّصت الدرس، باقي \(AR.n(Int((Double(remainingSecs) / 60).rounded(.up)))) د" }
                 if remainingPages > 0 { return "خلّصت الدرس، باقي \(remainingPages == 1 ? "صفحة" : (remainingPages == 2 ? "صفحتين" : AR.n(remainingPages) + " صفحات"))" }
                 return "خلّصت الدرس"
             }

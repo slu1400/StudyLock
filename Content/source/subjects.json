@@ -1,55 +1,1474 @@
 {
-  "version": 3,
+  "version": 4,
   "subjects": [
     {
-      "id": "physics",
-      "name": "فيزياء",
-      "hasTests": true,
+      "id": "math",
+      "name": "رياضيات",
+      "hasTests": false,
       "files": [
-        { "id": "student", "pdf": "pdfs/physics-student.pdf", "pageOffset": 4 },
-        { "id": "activity", "pdf": "pdfs/physics-activity.pdf", "pageOffset": 0 }
+        {
+          "id": "book",
+          "pdf": "pdfs/math.pdf",
+          "pageOffset": 0
+        }
       ],
-      "explanationsURL": "https://ar.wikipedia.org/wiki/فيزياء",
+      "minLessonMinutes": 10,
       "units": [
         {
           "id": "u1",
-          "title": "الحركة",
+          "title": "رياضيات أولى ثانوي",
           "lessons": [
-            { "id": "lesson-01", "title": "السرعة والتسارع",
-              "ranges": [ { "file": "student", "from": 5, "to": 8 }, { "file": "activity", "from": 1, "to": 2 } ],
-              "explanationURL": "https://ar.wikipedia.org/wiki/تسارع",
-              "questions": "questions/physics/lesson-01.json" },
-            { "id": "lesson-02", "title": "قوانين نيوتن",
-              "ranges": [ { "file": "student", "from": 9, "to": 12 }, { "file": "activity", "from": 3, "to": 4 } ],
-              "explanationURL": "https://ar.wikipedia.org/wiki/قوانين_نيوتن",
-              "questions": "questions/physics/lesson-02.json" }
+            {
+              "id": "m01",
+              "title": "التبرير والبرهان",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 5,
+                  "to": 7
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m02",
+              "title": "المسلمات والعلاقات الهندسية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 8,
+                  "to": 12
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m03",
+              "title": "المستقيم",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 13,
+                  "to": 16
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m04",
+              "title": "المثلث",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 17,
+                  "to": 23
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m05",
+              "title": "المضلعات والأشكال الرباعية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 24,
+                  "to": 29
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m06",
+              "title": "التشابه",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 30,
+                  "to": 32
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m07",
+              "title": "التحويلات الهندسية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 33,
+                  "to": 35
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m08",
+              "title": "الدائرة",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 36,
+                  "to": 41
+                }
+              ],
+              "completed": true
+            }
           ]
         },
         {
           "id": "u2",
-          "title": "الطاقة",
+          "title": "رياضيات ثاني ثانوي",
           "lessons": [
-            { "id": "lesson-03", "title": "الشغل والطاقة",
-              "ranges": [ { "file": "student", "from": 13, "to": 16 }, { "file": "activity", "from": 5, "to": 6 } ],
-              "explanationURL": "https://ar.wikipedia.org/wiki/طاقة_حركية",
-              "questions": "questions/physics/lesson-03.json" }
+            {
+              "id": "m09",
+              "title": "الأعداد الحقيقية والدوال",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 42,
+                  "to": 45
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m10",
+              "title": "دوال خاصة",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 46,
+                  "to": 48
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m11",
+              "title": "المتباينات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 49,
+                  "to": 51
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m12",
+              "title": "المصفوفات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 52,
+                  "to": 56
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m13",
+              "title": "الأعداد المركبة والمعادلة التربيعية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 57,
+                  "to": 59
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m14",
+              "title": "كثيرات الحدود",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 60,
+                  "to": 65
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m15",
+              "title": "العمليات على الدوال",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 66,
+                  "to": 68
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m16",
+              "title": "الدالة الجذرية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 69,
+                  "to": 71
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m17",
+              "title": "العلاقات والدوال النسبية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 72,
+                  "to": 76
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m18",
+              "title": "المتتابعات والمتسلسلات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 77,
+                  "to": 81
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m19",
+              "title": "نظرية ذات الحدين",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 82,
+                  "to": 83
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "m20",
+              "title": "الاحتمالات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 84,
+                  "to": 89
+                }
+              ]
+            },
+            {
+              "id": "m21",
+              "title": "حسابات المثلثات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 90,
+                  "to": 96
+                }
+              ]
+            }
           ]
         }
       ]
     },
     {
-      "id": "reading",
-      "name": "لغتي",
-      "hasTests": false,
-      "files": [ { "id": "book", "pdf": "pdfs/reading-book.pdf", "pageOffset": 2 } ],
-      "explanationsURL": "https://ar.wikipedia.org/wiki/اللغة_العربية",
+      "id": "biology",
+      "name": "أحياء",
+      "hasTests": true,
+      "files": [
+        {
+          "id": "book",
+          "pdf": "pdfs/biology.pdf",
+          "pageOffset": 0
+        }
+      ],
       "units": [
         {
           "id": "u1",
-          "title": "الوحدة الأولى",
+          "title": "أحياء 1",
           "lessons": [
-            { "id": "r-01", "title": "نص: البحر", "ranges": [ { "file": "book", "from": 3, "to": 5 } ] },
-            { "id": "r-02", "title": "نص: المنارة", "ranges": [ { "file": "book", "from": 6, "to": 8 } ] }
+            {
+              "id": "l01",
+              "title": "01 · دراسة الحياة",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 5,
+                  "to": 5
+                }
+              ],
+              "questions": "questions/biology/l01.json",
+              "completed": true
+            },
+            {
+              "id": "l02",
+              "title": "02 · تنظيم تنوع الحياة",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 6,
+                  "to": 6
+                }
+              ],
+              "questions": "questions/biology/l02.json",
+              "completed": true
+            },
+            {
+              "id": "l03",
+              "title": "03 · البكتيريا والفيروسات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 7,
+                  "to": 9
+                }
+              ],
+              "questions": "questions/biology/l03.json",
+              "completed": true
+            },
+            {
+              "id": "l04",
+              "title": "04 · الطلائعيات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 10,
+                  "to": 10
+                }
+              ],
+              "questions": "questions/biology/l04.json"
+            },
+            {
+              "id": "l05",
+              "title": "05 · الفطريات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 11,
+                  "to": 11
+                }
+              ],
+              "questions": "questions/biology/l05.json"
+            },
+            {
+              "id": "l06",
+              "title": "06 · مدخل إلى الحيوانات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 12,
+                  "to": 14
+                }
+              ],
+              "questions": "questions/biology/l06.json"
+            },
+            {
+              "id": "l07",
+              "title": "07 · الديدان والرخويات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 15,
+                  "to": 16
+                }
+              ],
+              "questions": "questions/biology/l07.json"
+            },
+            {
+              "id": "l08",
+              "title": "08 · المفصليات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 17,
+                  "to": 19
+                }
+              ],
+              "questions": "questions/biology/l08.json"
+            }
+          ]
+        },
+        {
+          "id": "u2",
+          "title": "أحياء 2",
+          "lessons": [
+            {
+              "id": "l09",
+              "title": "09 · شوكيات الجلد واللافقاريات الحبلية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 20,
+                  "to": 20
+                }
+              ],
+              "questions": "questions/biology/l09.json"
+            },
+            {
+              "id": "l10",
+              "title": "10 · طائفة الأسماك",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 21,
+                  "to": 22
+                }
+              ],
+              "questions": "questions/biology/l10.json"
+            },
+            {
+              "id": "l11",
+              "title": "11 · البرمائيات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 23,
+                  "to": 23
+                }
+              ],
+              "questions": "questions/biology/l11.json"
+            },
+            {
+              "id": "l12",
+              "title": "12 · الزواحف",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 24,
+                  "to": 24
+                }
+              ],
+              "questions": "questions/biology/l12.json"
+            },
+            {
+              "id": "l13",
+              "title": "13 · الطيور",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 25,
+                  "to": 25
+                }
+              ],
+              "questions": "questions/biology/l13.json"
+            },
+            {
+              "id": "l14",
+              "title": "14 · الثدييات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 26,
+                  "to": 27
+                }
+              ],
+              "questions": "questions/biology/l14.json"
+            },
+            {
+              "id": "l15",
+              "title": "15 · أسئلة المقارنات بين الفقاريات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 20,
+                  "to": 27
+                }
+              ],
+              "questions": "questions/biology/l15.json"
+            },
+            {
+              "id": "l16",
+              "title": "16 · النباتات اللاوعائية والوعائية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 28,
+                  "to": 29
+                }
+              ],
+              "questions": "questions/biology/l16.json"
+            },
+            {
+              "id": "l17",
+              "title": "17 · خلايا وأنسجة النباتات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 30,
+                  "to": 30
+                }
+              ],
+              "questions": "questions/biology/l17.json"
+            },
+            {
+              "id": "l18",
+              "title": "18 · الهرمونات واستجابة النبات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 31,
+                  "to": 31
+                }
+              ],
+              "questions": "questions/biology/l18.json"
+            }
+          ]
+        },
+        {
+          "id": "u3",
+          "title": "أحياء 3",
+          "lessons": [
+            {
+              "id": "l19",
+              "title": "19 · النباتات الزهرية وتكاثرها",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 32,
+                  "to": 34
+                }
+              ],
+              "questions": "questions/biology/l19.json"
+            },
+            {
+              "id": "l20",
+              "title": "20 · الجهاز الهيكلي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 35,
+                  "to": 35
+                }
+              ],
+              "questions": "questions/biology/l20.json"
+            },
+            {
+              "id": "l21",
+              "title": "21 · الجهاز العضلي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 36,
+                  "to": 36
+                }
+              ],
+              "questions": "questions/biology/l21.json"
+            },
+            {
+              "id": "l22",
+              "title": "22 · الجهاز العصبي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 37,
+                  "to": 37
+                }
+              ],
+              "questions": "questions/biology/l22.json"
+            },
+            {
+              "id": "l23",
+              "title": "23 · تنظيم الجهاز العصبي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 38,
+                  "to": 38
+                }
+              ],
+              "questions": "questions/biology/l23.json"
+            },
+            {
+              "id": "l24",
+              "title": "24 · الجهاز الدوراني",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 39,
+                  "to": 40
+                }
+              ],
+              "questions": "questions/biology/l24.json"
+            },
+            {
+              "id": "l25",
+              "title": "25 · الجهازان التنفسي والإخراجي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 41,
+                  "to": 41
+                }
+              ],
+              "questions": "questions/biology/l25.json"
+            },
+            {
+              "id": "l26",
+              "title": "26 · الجهاز الهضمي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 42,
+                  "to": 42
+                }
+              ],
+              "questions": "questions/biology/l26.json"
+            },
+            {
+              "id": "l27",
+              "title": "27 · التغذية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 43,
+                  "to": 43
+                }
+              ],
+              "questions": "questions/biology/l27.json"
+            },
+            {
+              "id": "l28",
+              "title": "28 · جهاز الغدد الصم",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 44,
+                  "to": 44
+                }
+              ],
+              "questions": "questions/biology/l28.json"
+            },
+            {
+              "id": "l29",
+              "title": "29 · جهاز التكاثر في الإنسان",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 45,
+                  "to": 45
+                }
+              ],
+              "questions": "questions/biology/l29.json"
+            },
+            {
+              "id": "l30",
+              "title": "30 · مراحل نمو الجنين",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 46,
+                  "to": 46
+                }
+              ],
+              "questions": "questions/biology/l30.json"
+            }
+          ]
+        },
+        {
+          "id": "u4",
+          "title": "أحياء 4",
+          "lessons": [
+            {
+              "id": "l31",
+              "title": "31 · الجهاز المناعي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 47,
+                  "to": 49
+                }
+              ],
+              "questions": "questions/biology/l31.json"
+            },
+            {
+              "id": "l32",
+              "title": "32 · التراكيب الخلوية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 50,
+                  "to": 51
+                }
+              ],
+              "questions": "questions/biology/l32.json"
+            },
+            {
+              "id": "l33",
+              "title": "33 · كيمياء الخلية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 52,
+                  "to": 52
+                }
+              ],
+              "questions": "questions/biology/l33.json"
+            },
+            {
+              "id": "l34",
+              "title": "34 · الطاقة الخلوية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 53,
+                  "to": 53
+                }
+              ],
+              "questions": "questions/biology/l34.json"
+            },
+            {
+              "id": "l35",
+              "title": "35 · البناء الضوئي والتنفس الخلوي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 54,
+                  "to": 55
+                }
+              ],
+              "questions": "questions/biology/l35.json"
+            },
+            {
+              "id": "l36",
+              "title": "36 · التكاثر الخلوي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 56,
+                  "to": 57
+                }
+              ],
+              "questions": "questions/biology/l36.json"
+            },
+            {
+              "id": "l37",
+              "title": "37 · الانقسام المنصف",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 58,
+                  "to": 59
+                }
+              ],
+              "questions": "questions/biology/l37.json"
+            },
+            {
+              "id": "l38",
+              "title": "38 · الوراثة المندلية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 60,
+                  "to": 62
+                }
+              ],
+              "questions": "questions/biology/l38.json"
+            },
+            {
+              "id": "l39",
+              "title": "39 · الوراثة المعقدة والبشرية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 63,
+                  "to": 65
+                }
+              ],
+              "questions": "questions/biology/l39.json"
+            },
+            {
+              "id": "l40",
+              "title": "40 · المادة الوراثية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 66,
+                  "to": 69
+                }
+              ],
+              "questions": "questions/biology/l40.json"
+            }
+          ]
+        },
+        {
+          "id": "u5",
+          "title": "علم البيئة",
+          "lessons": [
+            {
+              "id": "l41",
+              "title": "41 · المخلوقات الحية وعلاقاتها المتبادلة",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 70,
+                  "to": 70
+                }
+              ],
+              "questions": "questions/biology/l41.json"
+            },
+            {
+              "id": "l42",
+              "title": "42 · انتقال الطاقة في النظام البيئي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 71,
+                  "to": 71
+                }
+              ],
+              "questions": "questions/biology/l42.json"
+            },
+            {
+              "id": "l43",
+              "title": "43 · تدوير المواد",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 72,
+                  "to": 72
+                }
+              ],
+              "questions": "questions/biology/l43.json"
+            },
+            {
+              "id": "l44",
+              "title": "44 · المجتمعات والمناطق الحيوية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 73,
+                  "to": 73
+                }
+              ],
+              "questions": "questions/biology/l44.json"
+            },
+            {
+              "id": "l45",
+              "title": "45 · الأنظمة البيئية المائية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 74,
+                  "to": 74
+                }
+              ],
+              "questions": "questions/biology/l45.json"
+            },
+            {
+              "id": "l46",
+              "title": "46 · علم بيئة الجماعات الحيوية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 75,
+                  "to": 75
+                }
+              ],
+              "questions": "questions/biology/l46.json"
+            },
+            {
+              "id": "l47",
+              "title": "47 · التنوع الحيوي والمحافظة عليه",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 76,
+                  "to": 77
+                }
+              ],
+              "questions": "questions/biology/l47.json"
+            },
+            {
+              "id": "l48",
+              "title": "48 · سلوك الحيوان",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 78,
+                  "to": 79
+                }
+              ],
+              "questions": "questions/biology/l48.json"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chemistry",
+      "name": "كيمياء",
+      "hasTests": true,
+      "files": [
+        {
+          "id": "book",
+          "pdf": "pdfs/chemistry.pdf",
+          "pageOffset": 0
+        }
+      ],
+      "units": [
+        {
+          "id": "u1",
+          "title": "كيمياء 1",
+          "lessons": [
+            {
+              "id": "l01",
+              "title": "مقدمة في علم الكيمياء",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 5,
+                  "to": 6
+                }
+              ],
+              "questions": "questions/chemistry/l01.json",
+              "completed": true
+            },
+            {
+              "id": "l02",
+              "title": "الخواص والتغيرات والمخاليط",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 7,
+                  "to": 7
+                }
+              ],
+              "questions": "questions/chemistry/l02.json",
+              "completed": true
+            },
+            {
+              "id": "l03",
+              "title": "تركيب الذرة",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 8,
+                  "to": 9
+                }
+              ],
+              "questions": "questions/chemistry/l03.json",
+              "completed": true
+            },
+            {
+              "id": "l04",
+              "title": "العنصر والمركب والتفاعلات الكيميائية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 10,
+                  "to": 12
+                }
+              ],
+              "questions": "questions/chemistry/l04.json",
+              "completed": true
+            },
+            {
+              "id": "l05",
+              "title": "الحسابات الكيميائية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 13,
+                  "to": 16
+                }
+              ],
+              "questions": "questions/chemistry/l05.json",
+              "completed": true
+            }
+          ]
+        },
+        {
+          "id": "u2",
+          "title": "كيمياء 2",
+          "lessons": [
+            {
+              "id": "l06",
+              "title": "الضوء والكم والذرة ومستوياتها",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 18,
+                  "to": 20
+                }
+              ],
+              "questions": "questions/chemistry/l06.json",
+              "completed": true
+            },
+            {
+              "id": "l07",
+              "title": "التوزيع الإلكتروني",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 21,
+                  "to": 21
+                }
+              ],
+              "questions": "questions/chemistry/l07.json",
+              "completed": true
+            },
+            {
+              "id": "l08",
+              "title": "الجدول الدوري الحديث",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 22,
+                  "to": 22
+                }
+              ],
+              "questions": "questions/chemistry/l08.json",
+              "completed": true
+            },
+            {
+              "id": "l09",
+              "title": "تصنيف العناصر وتدرج خواصها",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 23,
+                  "to": 25
+                }
+              ],
+              "questions": "questions/chemistry/l09.json",
+              "completed": true
+            },
+            {
+              "id": "l10",
+              "title": "الروابط والمركبات الأيونية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 26,
+                  "to": 28
+                }
+              ],
+              "questions": "questions/chemistry/l10.json",
+              "completed": true
+            },
+            {
+              "id": "l11",
+              "title": "الرابطة الفلزية والتساهمية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 29,
+                  "to": 30
+                }
+              ],
+              "questions": "questions/chemistry/l11.json"
+            },
+            {
+              "id": "l12",
+              "title": "تراكيب لويس وأشكال الجزيئات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 31,
+                  "to": 32
+                }
+              ],
+              "questions": "questions/chemistry/l12.json"
+            },
+            {
+              "id": "l13",
+              "title": "الكهروسالبية والقوى بين الجزيئات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 33,
+                  "to": 33
+                }
+              ],
+              "questions": "questions/chemistry/l13.json"
+            }
+          ]
+        },
+        {
+          "id": "u3",
+          "title": "كيمياء 3",
+          "lessons": [
+            {
+              "id": "l14",
+              "title": "المادة الغازية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 35,
+                  "to": 36
+                }
+              ],
+              "questions": "questions/chemistry/l14.json"
+            },
+            {
+              "id": "l15",
+              "title": "المواد السائلة والصلبة",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 37,
+                  "to": 37
+                }
+              ],
+              "questions": "questions/chemistry/l15.json"
+            },
+            {
+              "id": "l16",
+              "title": "تغيرات الحالة الفيزيائية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 38,
+                  "to": 38
+                }
+              ],
+              "questions": "questions/chemistry/l16.json"
+            },
+            {
+              "id": "l17",
+              "title": "الطاقة والكيمياء الحرارية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 39,
+                  "to": 41
+                }
+              ],
+              "questions": "questions/chemistry/l17.json"
+            },
+            {
+              "id": "l18",
+              "title": "سرعة التفاعلات الكيميائية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 42,
+                  "to": 44
+                }
+              ],
+              "questions": "questions/chemistry/l18.json"
+            },
+            {
+              "id": "l19",
+              "title": "الاتزان الكيميائي",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 45,
+                  "to": 47
+                }
+              ],
+              "questions": "questions/chemistry/l19.json"
+            }
+          ]
+        },
+        {
+          "id": "u4",
+          "title": "كيمياء 4",
+          "lessons": [
+            {
+              "id": "l20",
+              "title": "الهيدروكربونات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 49,
+                  "to": 51
+                }
+              ],
+              "questions": "questions/chemistry/l20.json"
+            },
+            {
+              "id": "l21",
+              "title": "متشكلات الهيدروكربونات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 52,
+                  "to": 52
+                }
+              ],
+              "questions": "questions/chemistry/l21.json"
+            },
+            {
+              "id": "l22",
+              "title": "مشتقات الهيدروكربونات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 53,
+                  "to": 56
+                }
+              ],
+              "questions": "questions/chemistry/l22.json"
+            },
+            {
+              "id": "l23",
+              "title": "تفاعلات المشتقات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 57,
+                  "to": 57
+                }
+              ],
+              "questions": "questions/chemistry/l23.json"
+            },
+            {
+              "id": "l24",
+              "title": "البوليمرات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 58,
+                  "to": 58
+                }
+              ],
+              "questions": "questions/chemistry/l24.json"
+            },
+            {
+              "id": "l25",
+              "title": "الكيمياء الحيوية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 59,
+                  "to": 60
+                }
+              ],
+              "questions": "questions/chemistry/l25.json"
+            },
+            {
+              "id": "l26",
+              "title": "قوانين وحسابات الغازات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 61,
+                  "to": 63
+                }
+              ],
+              "questions": "questions/chemistry/l26.json"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "physics",
+      "name": "فيزياء",
+      "hasTests": false,
+      "files": [
+        {
+          "id": "book",
+          "pdf": "pdfs/physics.pdf",
+          "pageOffset": 0
+        }
+      ],
+      "minLessonMinutes": 10,
+      "units": [
+        {
+          "id": "u1",
+          "title": "أولى ثانوي",
+          "lessons": [
+            {
+              "id": "p01",
+              "title": "أساسيات الفيزياء",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 5,
+                  "to": 5
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "p02",
+              "title": "مدخل إلى علم الفيزياء",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 6,
+                  "to": 7
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "p03",
+              "title": "الإزاحة والسرعة والتسارع",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 8,
+                  "to": 10
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "p04",
+              "title": "التسارع والسقوط الحر",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 11,
+                  "to": 12
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "p05",
+              "title": "القوى والوزن وقوانين نيوتن",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 13,
+                  "to": 15
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "p06",
+              "title": "المتجهات والاحتكاك والحركة المائلة",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 16,
+                  "to": 18
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "p07",
+              "title": "المقذوف والحركة الدائرية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 19,
+                  "to": 20
+                }
+              ],
+              "completed": true
+            }
+          ]
+        },
+        {
+          "id": "u2",
+          "title": "ثاني ثانوي",
+          "lessons": [
+            {
+              "id": "p08",
+              "title": "الجاذبية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 22,
+                  "to": 23
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "p09",
+              "title": "الحركة الدورانية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 24,
+                  "to": 26
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "p10",
+              "title": "الاتزان والدفع والزخم",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 27,
+                  "to": 29
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "p11",
+              "title": "الشغل والطاقة",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 30,
+                  "to": 32
+                }
+              ],
+              "completed": true
+            },
+            {
+              "id": "p12",
+              "title": "القدرة والآلات",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 33,
+                  "to": 34
+                }
+              ]
+            },
+            {
+              "id": "p13",
+              "title": "الحرارة والديناميكا الحرارية",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 35,
+                  "to": 36
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "skills",
+      "name": "مهارات",
+      "hasTests": false,
+      "files": [
+        {
+          "id": "book",
+          "pdf": "pdfs/skills.pdf",
+          "pageOffset": 0
+        }
+      ],
+      "units": [
+        {
+          "id": "u1",
+          "title": "المهارات",
+          "lessons": [
+            {
+              "id": "skills",
+              "title": "كتاب المهارات كامل",
+              "ranges": [
+                {
+                  "file": "book",
+                  "from": 1,
+                  "to": 62
+                }
+              ]
+            }
           ]
         }
       ]
@@ -57,7 +1476,7 @@
   ],
   "settings": {
     "passAbovePercent": 80,
-    "minQuestionsPerLesson": 10,
+    "minQuestionsPerLesson": 5,
     "studyMinutes": 50,
     "shortBreakMinutes": 10,
     "longBreakMinutes": 25,
@@ -70,8 +1489,40 @@
     "statsIdleMinutes": 5,
     "secondsPerPage": 40,
     "pinMinDigits": 6,
-    "reviewIntervalsDays": [1, 3, 7]
+    "reviewIntervalsDays": [
+      1,
+      3,
+      7
+    ]
   },
-  "navigationDomains": ["ar.wikipedia.org", "ar.m.wikipedia.org"],
-  "resourceDomains": ["upload.wikimedia.org", "wikimedia.org", "wikipedia.org"]
+  "navigationDomains": [
+    "chatgpt.com",
+    "openai.com",
+    "auth.openai.com",
+    "auth0.com"
+  ],
+  "resourceDomains": [
+    "oaistatic.com",
+    "oaiusercontent.com",
+    "cdn.openai.com",
+    "openaiapi-site.azureedge.net",
+    "cloudflare.com",
+    "challenges.cloudflare.com",
+    "featuregates.org",
+    "statsig.com",
+    "intercomcdn.com",
+    "googletagmanager.com",
+    "sentry.io",
+    "datadoghq.com",
+    "browser-intake-datadoghq.com",
+    "gstatic.com",
+    "google.com",
+    "recaptcha.net",
+    "live.com",
+    "microsoftonline.com",
+    "apple.com",
+    "appleid.apple.com",
+    "cdn.auth0.com",
+    "workos.com"
+  ]
 }

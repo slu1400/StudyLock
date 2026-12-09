@@ -67,11 +67,13 @@ public struct Subject: Codable, Hashable, Identifiable, Sendable {
     public var hasTests: Bool
     public var files: [ContentFile]
     public var explanationsURL: String?
+    /// الحد الأدنى بالدقايق داخل الدرس قبل ما تقدر تعلّمه «خلصت» (للمواد بدون اختبارات). nil = شرط الصفحات.
+    public var minLessonMinutes: Double?
     public var units: [Unit]
 
-    public init(id: String, name: String, hasTests: Bool = true, files: [ContentFile] = [], explanationsURL: String? = nil, units: [Unit]) {
+    public init(id: String, name: String, hasTests: Bool = true, files: [ContentFile] = [], explanationsURL: String? = nil, minLessonMinutes: Double? = nil, units: [Unit]) {
         self.id = id; self.name = name; self.hasTests = hasTests; self.files = files
-        self.explanationsURL = explanationsURL; self.units = units
+        self.explanationsURL = explanationsURL; self.minLessonMinutes = minLessonMinutes; self.units = units
     }
 
     public init(from decoder: Decoder) throws {
@@ -81,6 +83,7 @@ public struct Subject: Codable, Hashable, Identifiable, Sendable {
         hasTests = try c.decodeIfPresent(Bool.self, forKey: .hasTests) ?? true
         files = try c.decodeIfPresent([ContentFile].self, forKey: .files) ?? []
         explanationsURL = try c.decodeIfPresent(String.self, forKey: .explanationsURL)
+        minLessonMinutes = try c.decodeIfPresent(Double.self, forKey: .minLessonMinutes)
         units = try c.decode([Unit].self, forKey: .units)
     }
 
@@ -114,8 +117,10 @@ public struct Lesson: Codable, Hashable, Identifiable, Sendable {
     public var ranges: [PageRange]
     public var explanationURL: String?
     public var questions: String?
-    public init(id: String, title: String, ranges: [PageRange], explanationURL: String? = nil, questions: String? = nil) {
-        self.id = id; self.title = title; self.ranges = ranges; self.explanationURL = explanationURL; self.questions = questions
+    /// الطالب خلّصه قبل الفترة: ما يدخل افتراضياً في الدروس المختارة ويظهر «خلص».
+    public var completed: Bool?
+    public init(id: String, title: String, ranges: [PageRange], explanationURL: String? = nil, questions: String? = nil, completed: Bool? = nil) {
+        self.id = id; self.title = title; self.ranges = ranges; self.explanationURL = explanationURL; self.questions = questions; self.completed = completed
     }
     /// عدد صفحات الدرس (مجموع كل النطاقات).
     public var pageCount: Int { ranges.reduce(0) { $0 + max(0, $1.to - $1.from + 1) } }

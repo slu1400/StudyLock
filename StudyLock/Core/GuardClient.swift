@@ -76,6 +76,7 @@ final class GuardClient {
     var dueMistakes: [Mistake] { engine.dueMistakes }
     var selectedLessons: [String] { engine.selectedLessons }
     func pagesRemaining(lessonKey: String) -> Int { engine.pagesRemaining(lessonKey: lessonKey) }
+    func lessonSecondsRemaining(lessonKey: String) -> Int { engine.lessonSecondsRemaining(lessonKey: lessonKey) }
     func secondsOnPage(lessonKey: String, index: Int) -> Double { engine.secondsOnPage(lessonKey: lessonKey, index: index) }
     func suggestedLesson() -> String? { engine.suggestedLesson() }
     func suggestedLesson(in subjectId: String) -> String? { engine.suggestedLesson(in: subjectId) }

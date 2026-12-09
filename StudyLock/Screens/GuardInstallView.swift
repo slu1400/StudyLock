@@ -24,9 +24,9 @@ struct GuardInstallView: View {
                 row("lock", "بعد ما تبدأ الفترة، ما تقدر تطلع إلا بالرقم السري أو بكود الطوارئ.")
                 row("terminal", "طول الفترة: Terminal ومراقب النشاط ممنوعة.")
             }
-            .padding(22)
+            .padding(24)
             .frame(maxWidth: 560, alignment: .leading)
-            .mojCard(radius: 22)
+            .mojCard(radius: 28)
             .reveal(0.1)
 
             Button {
@@ -34,10 +34,15 @@ struct GuardInstallView: View {
             } label: {
                 HStack(spacing: 10) {
                     if working { ProgressView().controlSize(.small) }
-                    Text(working ? "جاري التثبيت…" : "ثبّت الحارس")
+                    Text(working ? "جاري التثبيت…" : "ثبّت الحارس").font(MojFont.display(18, .semibold))
                 }
+                .foregroundStyle(Moj.onPrimary)
+                .padding(.horizontal, 34).frame(height: 54)
+                .background(Capsule().fill(Moj.primary))
+                .opacity(working ? 0.6 : 1)
+                .contentShape(Capsule())
             }
-            .buttonStyle(.moj(.primary, size: 18, height: 54))
+            .buttonStyle(.plain)
             .disabled(working)
             .reveal(0.14)
 
@@ -54,8 +59,12 @@ struct GuardInstallView: View {
     }
 
     private func row(_ icon: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: icon).foregroundStyle(Moj.tealDeep).frame(width: 22)
+        HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(Moj.mint)
+                Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(Moj.tealDeep)
+            }
+            .frame(width: 34, height: 34)
             Text(text).mojText(15, .regular, Moj.ink).fixedSize(horizontal: false, vertical: true)
         }
     }

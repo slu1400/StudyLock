@@ -8,46 +8,50 @@ struct CalculatorPanel: View {
     @State private var expr = ""
     @State private var result = ""
 
-    private let keys: [String] = ["sin", "cos", "tan", "√", "C",
-                                  "ln", "log", "^", "x²", "⌫",
-                                  "7", "8", "9", "(", ")",
-                                  "4", "5", "6", "×", "÷",
-                                  "1", "2", "3", "+", "−",
-                                  "0", ".", "π", "e", "="]
+    private let keys: [String] = ["C", "⌫", "(", ")", "÷",
+                                  "sin", "7", "8", "9", "×",
+                                  "cos", "4", "5", "6", "−",
+                                  "√", "1", "2", "3", "+",
+                                  "x²", "π", "0", ".", "=",
+                                  "tan", "ln", "log", "^", "e"]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("الحاسبة").mojText(16, .semibold)
+                Text("الحاسبة").mojDisplay(18, .bold)
                 Spacer()
-                Button { model.calcOpen = false } label: { Image(systemName: "xmark") }.buttonStyle(.mojGhost).accessibilityLabel("إغلاق الحاسبة")
+                closeButton("إغلاق الحاسبة") { model.calcOpen = false }
             }
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(AR.digits(expr.isEmpty ? " " : expr)).mojText(16, .regular, Moj.muted).lineLimit(1).truncationMode(.head)
+            .environment(\.layoutDirection, .rightToLeft)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(AR.digits(expr.isEmpty ? " " : expr)).mojText(13, .regular, Moj.muted).lineLimit(1).truncationMode(.head)
                 // النتيجة الفاضية فراغ مو «٠».
-                Text(AR.digits(result.isEmpty ? " " : result)).font(MojFont.display(32, .bold)).lineLimit(1).minimumScaleFactor(0.5)
+                Text(AR.digits(result.isEmpty ? " " : result)).font(MojFont.display(28, .semibold)).lineLimit(1).minimumScaleFactor(0.5)
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 18).fill(Moj.surfaceSoft))
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(58), spacing: 6), count: 5), spacing: 6) {
+            .frame(maxWidth: .infinity, minHeight: 58, alignment: .bottomTrailing)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.surfaceSoft))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
                 ForEach(keys, id: \.self) { k in
+                    let digit = Int(k) != nil || k == "."
                     Button { press(k) } label: {
-                        Text(AR.digits(k)).font(MojFont.text(15, .medium))
-                            .frame(width: 58, height: 44)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(k == "=" ? Moj.tealButton : (Int(k) != nil || k == "." ? Moj.surface : Moj.surfaceSoft)))
-                            .foregroundStyle(k == "=" ? .white : Moj.ink)
-                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Moj.line, lineWidth: 1))
+                        Text(AR.digits(k)).font(MojFont.text(16))
+                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(k == "=" ? Moj.tealButton : (digit ? Moj.background : Moj.mint)))
+                            .foregroundStyle(k == "=" ? Color.white : (digit ? Moj.ink : Moj.tealDeep))
+                            .contentShape(RoundedRectangle(cornerRadius: 12))
                     }
                     .buttonStyle(.plain)
                 }
             }
-            Text("الزوايا بالدرجات").mojText(13, .regular, Moj.muted)
+            Text("الزوايا بالدرجات").mojText(12.5, .regular, Moj.muted)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .environment(\.layoutDirection, .leftToRight)
-        .padding(18)
-        .frame(width: 340)
-        .mojCard(radius: 24)
+        .padding(16)
+        .frame(width: 300)
+        .mojCard(radius: 28)
     }
 
     private func press(_ k: String) {
@@ -183,14 +187,26 @@ struct ScratchpadPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("مسودة \(title)").mojText(16, .semibold).lineLimit(1)
+                Text("مسودة \(title)").mojDisplay(18, .bold).lineLimit(1)
                 Spacer()
-                Button { model.notesOpen = false } label: { Image(systemName: "xmark") }.buttonStyle(.mojGhost).accessibilityLabel("إغلاق المسودة")
+                closeButton("إغلاق المسودة") { model.notesOpen = false }
             }
             HStack {
-                Segmented(options: [(false, "كتابة"), (true, "رسم")], selection: $drawing)
+                HStack(spacing: 2) {
+                    PillButton(title: "كتابة", on: !drawing) { drawing = false }
+                    PillButton(title: "رسم", on: drawing) { drawing = true }
+                }
+                .padding(4)
+                .background(Capsule().fill(Moj.surface))
+                .overlay(Capsule().strokeBorder(Moj.line, lineWidth: 1))
                 Spacer()
-                if drawing { Button("امسح الرسم") { strokes = []; save() }.buttonStyle(.moj(.ghost, size: 13, height: 36)) }
+                if drawing {
+                    Button { strokes = []; save() } label: {
+                        Text("امسح الرسم").font(MojFont.text(13.5)).foregroundStyle(Moj.muted)
+                            .padding(.horizontal, 12).frame(height: 34).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             if drawing {
                 Canvas { g, _ in
@@ -217,9 +233,10 @@ struct ScratchpadPanel: View {
             } else {
                 TextEditor(text: $text)
                     .font(MojFont.text(15))
+                    .lineSpacing(8)
                     .scrollContentBackground(.hidden)
                     .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(Moj.surfaceSoft))
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.surfaceSoft))
                     .modifier(NoWritingTools())
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty {
@@ -229,9 +246,9 @@ struct ScratchpadPanel: View {
                     .onChange(of: text) { _, _ in save() }
             }
         }
-        .padding(18)
-        .frame(width: 400, height: 440)
-        .mojCard(radius: 24)
+        .padding(16)
+        .frame(width: 340, height: 480)
+        .mojCard(radius: 28)
         .onAppear(perform: load)
     }
 
@@ -244,4 +261,15 @@ struct ScratchpadPanel: View {
     private func save() {
         if let d = try? JSONEncoder().encode(Saved(text: text, strokes: strokes)) { try? d.write(to: fileURL, options: .atomic) }
     }
+}
+
+/// زر ✕ الصغير في رأس اللوحات.
+private func closeButton(_ label: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Moj.muted)
+            .frame(width: 32, height: 32)
+            .contentShape(Circle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
 }

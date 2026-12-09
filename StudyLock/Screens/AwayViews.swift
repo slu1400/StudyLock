@@ -13,7 +13,7 @@ enum AwayStyle {
         case .shortBreak: return "وقت البريك: \(AR.minutesWord(Int(settings.shortBreakMinutes)))"
         case .longBreak: return "بريك طويل: \(AR.minutesWord(Int(settings.longBreakMinutes)))"
         case .meal: return "وقت الأكل: \(AR.minutesWord(Int(settings.mealMinutes)))"
-        case .paused: return "متوقف مؤقتاً"
+        case .paused: return "إيقاف مؤقت من الشخص الثاني"
         default: return ""
         }
     }
@@ -44,10 +44,13 @@ struct AwayRevealView: View {
                 .offset(y: drained ? geo.size.height + 80 : 0)
                 .opacity(reduceMotion && drained ? 0 : 1)
 
-                Text(AwayStyle.title(phase, settings: model.settings))
-                    .font(MojFont.display(52, .bold))
-                    .foregroundStyle(.white)
-                    .opacity(titleShown && !drained ? 1 : 0)
+                VStack(spacing: 8) {
+                    Text(AwayStyle.title(phase, settings: model.settings))
+                        .font(MojFont.display(52, .bold))
+                    Text("الجهاز ينفتح الحين").font(MojFont.text(16)).opacity(0.9)
+                }
+                .foregroundStyle(.white)
+                .opacity(titleShown && !drained ? 1 : 0)
                     .offset(y: titleShown ? 0 : 16)
             }
         }
@@ -74,9 +77,11 @@ struct FloodView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
-                WaveLayer(color: Moj.teal.opacity(0.6), amplitude: 14, baseline: 0.5, period: 5, wavelength: 420)
+                WaveLayer(color: Moj.background, amplitude: 14, baseline: 0.5, period: 5, wavelength: 420)
                     .frame(height: 80).offset(y: -50)
-                Moj.tealButton.padding(.top, 10)
+                Moj.background.padding(.top, 10)
+                Text("نرجع للمذاكرة").font(MojFont.display(34, .bold)).foregroundStyle(Moj.ink)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .offset(y: risen ? 0 : geo.size.height + 80)
             .opacity(gone ? 0 : 1)
@@ -108,32 +113,32 @@ struct AwayCapsuleView: View {
         let tz = model.state.period?.timeZone ?? .current
         VStack {
             HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(label(phase, lastMinute: lastMinute)).font(MojFont.text(13, .medium)).foregroundStyle(.white.opacity(0.9))
-                    if phase == .paused, let end = model.state.awayEndsAt {
-                        Text("يرجع القفل \(AR.time(end, tz: tz))").font(MojFont.display(lastMinute ? 22 : 18, .bold)).foregroundStyle(.white)
-                    } else {
-                        Text(AR.clock(remaining)).font(MojFont.display(lastMinute ? 28 : 20, .bold)).monospacedDigit().foregroundStyle(.white)
-                    }
+                Circle().fill(.white.opacity(0.9)).frame(width: 10, height: 10)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(label(phase, tz: tz)).font(MojFont.text(13)).foregroundStyle(.white.opacity(0.9))
+                    Text(AR.clock(remaining)).font(MojFont.display(lastMinute ? 30 : 20, .bold)).monospacedDigit().foregroundStyle(.white)
                 }
-                Spacer(minLength: 4)
+                if lastMinute {
+                    Text("باقي دقيقة، احفظ شغلك").font(MojFont.text(14.5)).foregroundStyle(.white)
+                }
                 switch phase {
                 case .meal:
-                    Button("خلّصت أكلي") { model.endAwayEarly() }.buttonStyle(.moj(.onDark, size: 14, height: 38))
+                    capButton("خلّصت أكلي") { model.endAwayEarly() }
                 case .paused:
-                    Button("رجّع القفل") {
+                    capButton("رجّع القفل") {
                         model.showGuardian = true
                         model.onWindowModeChange?()
-                    }.buttonStyle(.moj(.onDark, size: 14, height: 38))
+                    }
                 default:
-                    Button("رجعني للمذاكرة") { model.endAwayEarly() }.buttonStyle(.moj(.onDark, size: 14, height: 38))
+                    capButton("رجعني للمذاكرة") { model.endAwayEarly() }
                 }
             }
-            .padding(.horizontal, 20)
-            .frame(height: lastMinute ? 76 : 52)
+            .padding(.leading, lastMinute ? 16 : 14)
+            .padding(.trailing, lastMinute ? 16 : 10)
+            .padding(.vertical, lastMinute ? 14 : 8)
+            .frame(minHeight: lastMinute ? 76 : 52)
             .background(Capsule().fill(AwayStyle.color(phase)))
-            .overlay(Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 1))
-            .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+            .shadow(color: .black.opacity(0.4), radius: 18, y: 14)
             .animation(reduceMotion ? nil : Motion.out(0.6), value: lastMinute)
             .offset(y: shown || reduceMotion ? 0 : -90)
             .opacity(shown ? 1 : 0)
@@ -145,13 +150,24 @@ struct AwayCapsuleView: View {
         .onChange(of: phase) { _, p in if !p.isAway { shown = false } else { withAnimation(Motion.out(0.5)) { shown = true } } }
     }
 
-    private func label(_ p: Phase, lastMinute: Bool) -> String {
-        if lastMinute { return "باقي دقيقة. احفظ شغلك" }
+    private func capButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(MojFont.text(14)).foregroundStyle(.white)
+                .padding(.horizontal, 16).padding(.vertical, 9)
+                .background(Capsule().fill(.white.opacity(0.2)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func label(_ p: Phase, tz: TimeZone) -> String {
         switch p {
         case .shortBreak: return "بريك"
         case .longBreak: return "بريك طويل"
         case .meal: return "وقت الأكل"
-        case .paused: return "متوقف مؤقتاً"
+        case .paused:
+            if let end = model.state.awayEndsAt { return "متوقف مؤقتاً، يرجع القفل \(AR.time(end, tz: tz))" }
+            return "متوقف مؤقتاً"
         default: return ""
         }
     }

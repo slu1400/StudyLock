@@ -145,7 +145,7 @@ final class KioskController {
 
     private func showCapsule() {
         let panel = capsule ?? {
-            let p = CapsulePanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 96),
+            let p = CapsulePanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 130),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.isFloatingPanel = true
             p.level = .statusBar
@@ -161,7 +161,7 @@ final class KioskController {
         }()
         if let screen = NSScreen.main {
             let f = screen.visibleFrame
-            panel.setFrame(NSRect(x: f.midX - 210, y: f.maxY - 104, width: 420, height: 96), display: true)
+            panel.setFrame(NSRect(x: f.midX - 210, y: f.maxY - 104, width: 600, height: 130), display: true)
         }
         panel.orderFrontRegardless()
     }

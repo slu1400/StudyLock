@@ -24,7 +24,7 @@ struct RootView: View {
         } else if model.core?.mode == .remote && !GuardInstaller.isInstalled {
             GuardInstallView()
         } else if model.core?.guardLost == true {
-            ErrorScreen(message: "الحارس ما يرد. جرّب تثبيته من جديد من ملف install.command.")
+            ErrorScreen(message: "يحاول يرجع الاتصال كل شوي. لو طوّل، شغّل التطبيق من جديد.")
         } else if model.loadError != nil && model.state.phase != .setup && model.state.phase != .finished {
             ErrorScreen(message: model.loadError)
         } else {
@@ -33,7 +33,9 @@ struct RootView: View {
             case .scheduled: ScheduledView()
             case .finished: FinishedView()
             case .paused, .shortBreak, .longBreak, .meal:
-                if model.showGuardian { GuardianView() } else { MainShell() }
+                if model.showGuardian {
+                    ZStack { Moj.background.ignoresSafeArea(); GuardianView() }
+                } else { MainShell() }
             case .studying, .testing:
                 if let _ = model.test { TestView().transition(.opacity) }
                 else if let _ = model.result { ResultView().transition(.opacity) }
@@ -44,11 +46,13 @@ struct RootView: View {
 
     @ViewBuilder private var overlays: some View {
         if model.showGuardian && model.state.phase.isLocked {
-            Color.black.opacity(0.35).ignoresSafeArea()
-                .onTapGesture { model.closeGuardian() }
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.4))
+            }
+            .ignoresSafeArea()
+            .onTapGesture { model.closeGuardian() }
             GuardianView()
-                .frame(maxWidth: 560, maxHeight: 820)
-                .mojCard(fill: Moj.background)
                 .padding(30)
                 .transition(.scale(scale: 0.96).combined(with: .opacity))
         }

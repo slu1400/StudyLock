@@ -203,45 +203,54 @@ final class SystemStatus: NSObject, CLLocationManagerDelegate {
 // MARK: - الواجهة
 
 struct StatusCluster: View {
+    /// في الشريط الجانبي المضغوط: عمود بدل صف.
+    var vertical = false
     @State private var status = SystemStatus.shared
     @State private var showWiFi = false
     @State private var showSound = false
 
     var body: some View {
-        HStack(spacing: 2) {
-            Button { showWiFi.toggle(); if showWiFi { status.scan() } } label: {
-                Image(systemName: status.wifiOn ? (status.wifiBars > 0 ? "wifi" : "wifi.exclamationmark") : "wifi.slash")
-                    .frame(width: 36, height: 36).contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("الواي فاي")
-            .popover(isPresented: $showWiFi, arrowEdge: .bottom) { WiFiPopover().environment(\.layoutDirection, .rightToLeft) }
-            Button { showSound.toggle() } label: {
-                Image(systemName: status.volume < 0.01 ? "speaker.slash" : (status.volume < 0.5 ? "speaker.wave.1" : "speaker.wave.2"))
-                    .frame(width: 36, height: 36).contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("الصوت")
-            .popover(isPresented: $showSound, arrowEdge: .bottom) { SoundPopover().environment(\.layoutDirection, .rightToLeft) }
-            if let b = status.batteryPercent {
-                HStack(spacing: 5) {
-                    Image(systemName: batteryIcon(b)).font(.system(size: 15, weight: .regular))
-                    Text(AR.percent(Double(b))).font(MojFont.text(13))
-                }
-                .padding(.horizontal, 6)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("البطارية \(AR.percent(Double(b)))")
-            }
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 0))
+        VStack(alignment: vertical ? .center : .leading, spacing: 4) {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                Text(AR.time(ctx.date)).font(MojFont.display(16, .semibold)).monospacedDigit()
+                Text(AR.time(ctx.date)).font(MojFont.display(vertical ? 15 : 22, .semibold)).monospacedDigit()
+                    .foregroundStyle(Moj.ink)
+                    .contentTransition(.numericText())
             }
-            .padding(.leading, 4).padding(.trailing, 8)
+            .padding(.horizontal, vertical ? 0 : 8)
+            layout {
+                Button { showWiFi.toggle(); if showWiFi { status.scan() } } label: {
+                    Image(systemName: status.wifiOn ? (status.wifiBars > 0 ? "wifi" : "wifi.exclamationmark") : "wifi.slash")
+                        .frame(width: 34, height: 34).contentShape(Circle())
+                }
+                .buttonStyle(PressScale())
+                .help("الواي فاي")
+                .accessibilityLabel("الواي فاي")
+                .popover(isPresented: $showWiFi, arrowEdge: .trailing) { WiFiPopover().environment(\.layoutDirection, .rightToLeft) }
+                Button { showSound.toggle() } label: {
+                    Image(systemName: status.volume < 0.01 ? "speaker.slash" : (status.volume < 0.5 ? "speaker.wave.1" : "speaker.wave.2"))
+                        .frame(width: 34, height: 34).contentShape(Circle())
+                }
+                .buttonStyle(PressScale())
+                .help("الصوت")
+                .accessibilityLabel("الصوت")
+                .popover(isPresented: $showSound, arrowEdge: .trailing) { SoundPopover().environment(\.layoutDirection, .rightToLeft) }
+                if let b = status.batteryPercent {
+                    HStack(spacing: 4) {
+                        Image(systemName: batteryIcon(b)).font(.system(size: 15, weight: .regular))
+                        if !vertical { Text(AR.percent(Double(b))).font(MojFont.text(13)) }
+                    }
+                    .frame(minHeight: 34)
+                    .padding(.horizontal, vertical ? 0 : 6)
+                    .help("البطارية \(AR.percent(Double(b)))")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("البطارية \(AR.percent(Double(b)))")
+                }
+            }
+            .font(.system(size: 15, weight: .regular))
+            .foregroundStyle(Moj.muted)
         }
-        .font(.system(size: 15, weight: .medium))
-        .foregroundStyle(Moj.inkSecondary)
-        .padding(.horizontal, 6).padding(.vertical, 4)
         .fixedSize()
-        .mojCard(radius: 999)
     }
 
     private func batteryIcon(_ b: Int) -> String {

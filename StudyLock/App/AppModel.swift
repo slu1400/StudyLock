@@ -188,10 +188,10 @@ final class AppModel {
 
     func markTransition() { lastTransition = Date() }
 
-    /// الحركة المتكررة توقف بعد ٦٠ ثانية من آخر انتقال وأثناء القراءة.
+    /// الحركة المتكررة (الموج والفقاعات) توقف أثناء القراءة وحل الاختبار، ولما النافذة مو نشطة أو الطاقة منخفضة.
     var ambient: Bool {
         _ = tickCount
-        return !reading && Date().timeIntervalSince(lastTransition) < 60
+        return !reading && test == nil && NSApp.isActive && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
     func userActivity() {

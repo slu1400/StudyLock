@@ -83,30 +83,28 @@ struct FinishedView: View {
             if !showStats { BottomWater(height: water, wave: Color(nsColor: NSColor(hex: 0x7DD3C7)), fill: Moj.breakScreen) }
             ScrollView {
                 VStack(spacing: 14) {
-                    Circle()
-                        .fill(RadialGradient(colors: [.white, Color(nsColor: NSColor(hex: 0xE9F3F1)), Color(nsColor: NSColor(hex: 0xBFD7D3))],
-                                             center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 70))
-                        .frame(width: 96, height: 96)
-                        .shadow(color: Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.35)), radius: 18, y: 18)
-                        .reveal()
+                    ZStack {
+                        Circle().fill(Moj.tealButton)
+                        DrawnCheck(color: .white, lineWidth: 6, delay: 0.4).frame(width: 44, height: 44)
+                    }
+                    .frame(width: 88, height: 88)
+                    .reveal()
                     Text(reason(model.state.finishReason)).mojText(15, .regular, Moj.tealText).reveal(0.05)
-                    Text("انتهت الفترة، والجهاز مفتوح").mojDisplay(52, .bold).multilineTextAlignment(.center).reveal(0.1)
+                    Text("انتهت الفترة، والجهاز مفتوح").mojDisplay(40, .semibold).multilineTextAlignment(.center).reveal(0.1)
                     if let s = summary {
                         HStack(spacing: 12) {
-                            tile("وقت المذاكرة", hoursWord(max(0, Int((s.studySeconds / 3600).rounded()))))
-                            tile("الدروس", "\(AR.n(s.lessonsCompleted)) من \(AR.n(s.lessonsTotal))")
-                            tile("متوسط الدرجات", s.averageScore.map(AR.percent) ?? "—")
-                            tile("أطول يوم", longest(s.longestDaySeconds))
+                            tile("وقت المذاكرة", hoursWord(max(0, Int((s.studySeconds / 3600).rounded()))), icon: "clock", tint: SubjectStyle.math).reveal(0.16)
+                            tile("الدروس", "\(AR.n(s.lessonsCompleted)) من \(AR.n(s.lessonsTotal))", icon: "book", tint: SubjectStyle.biology).reveal(0.21)
+                            tile("متوسط الدرجات", s.averageScore.map(AR.percent) ?? "—", icon: "checkmark.seal", tint: SubjectStyle.chemistry).reveal(0.26)
+                            tile("أطول يوم", longest(s.longestDaySeconds), icon: "sun.max", tint: SubjectStyle.physics).reveal(0.31)
                         }
                         .padding(.top, 8)
-                        .reveal(0.16)
                     }
                     HStack(spacing: 10) {
                         Button { withAnimation(Motion.out(0.4)) { showStats.toggle() } } label: {
                             Text(showStats ? "إخفاء الإحصائيات" : "الإحصائيات").font(MojFont.text(15.5)).foregroundStyle(Moj.ink)
                                 .padding(.horizontal, 22).frame(height: 50)
-                                .background(Capsule().fill(Moj.surface))
-                                .shadow(color: Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.12)), radius: 12, y: 8)
+                                .mojCard(radius: 999)
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -153,14 +151,18 @@ struct FinishedView: View {
         return r == r.rounded() ? hoursWord(Int(r)) : AR.digits(String(format: "%.1f", r)).replacingOccurrences(of: ".", with: "٫") + " ساعة"
     }
 
-    private func tile(_ title: String, _ value: String) -> some View {
-        VStack(spacing: 2) {
+    private func tile(_ title: String, _ value: String, icon: String, tint: MojTint) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 15)).foregroundStyle(tint.text)
+                .frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint.soft))
             Text(title).mojText(13, .regular, Moj.muted)
-            Text(value).font(MojFont.display(28, .bold)).lineLimit(1).minimumScaleFactor(0.6)
+            Text(value).font(MojFont.display(26, .semibold)).foregroundStyle(tint.text).lineLimit(1).minimumScaleFactor(0.6)
         }
         .padding(14)
-        .frame(width: 150)
-        .mojCard(radius: 22)
+        .frame(width: 156)
+        .mojCard(radius: 20)
+        .hoverLift()
     }
 
     private func reason(_ r: FinishReason?) -> String {
@@ -191,10 +193,10 @@ struct ErrorScreen: View {
                 VStack(spacing: 14) {
                     ZStack {
                         Circle().fill(Moj.dangerBg)
-                        Text("!").font(MojFont.display(36, .bold)).foregroundStyle(Moj.danger)
+                        Image(systemName: "exclamationmark.triangle").font(.system(size: 28)).foregroundStyle(Moj.danger)
                     }
                     .frame(width: 72, height: 72)
-                    Text("صار خطأ، والقفل باقي").mojDisplay(40, .bold).multilineTextAlignment(.center)
+                    Text("صار خطأ، والقفل باقي").mojDisplay(36, .semibold).multilineTextAlignment(.center)
                     Text("التطبيق ما يقدر يوصل للحارس. الجهاز ما ينفتح من نفسه.")
                         .mojText(16, .regular, Moj.inkSecondary)
                         .multilineTextAlignment(.center).lineSpacing(8)

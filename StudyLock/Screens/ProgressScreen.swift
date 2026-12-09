@@ -9,46 +9,33 @@ struct ProgressScreen: View {
         VStack(spacing: 16) {
             HStack(alignment: .bottom, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("تقدمي").mojDisplay(40, .bold)
                     Text(model.editingProgress ? "اضغط على أي درس باقي عشان تعفيه، أو على درس مُعفى عشان ترجعه" : "التعديل يحتاج الرقم السري، عشان ما ينتجاوز القفل")
                         .mojText(14, .regular, Moj.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 10) {
-                    HStack(spacing: 2) {
-                        PillButton(title: "المواد", on: section == 0) { section = 0 }
-                        PillButton(title: "الإحصائيات", on: section == 1) { section = 1 }
-                    }
-                    .padding(4)
-                    .mojCard(radius: 999)
+                    Segmented(options: [(0, "المواد"), (1, "الإحصائيات")], selection: $section)
                     if section == 0 {
                         if model.editingProgress {
                             Button("إلغاء") { model.pendingExempt = [:]; model.editingProgress = false }
                                 .buttonStyle(CardPillStyle())
-                            Button { saveEdit() } label: {
-                                Text("حفظ التقدم").font(MojFont.text(15, .semibold)).foregroundStyle(.white)
-                                    .padding(.horizontal, 24).frame(height: 46)
-                                    .background(Capsule().fill(Moj.tealButton)).contentShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
+                            Button("حفظ التقدم") { saveEdit() }.buttonStyle(.moj(.teal, size: 15, height: 46))
                         } else {
                             Button { model.guardianStartInEdit = true; model.showGuardian = true; model.onWindowModeChange?() } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "pencil").font(.system(size: 14, weight: .semibold))
-                                    Text("تعديل التقدم").font(MojFont.text(15))
-                                }
-                                .foregroundStyle(Moj.onPrimary)
-                                .padding(.horizontal, 20).frame(height: 46)
-                                .background(Capsule().fill(Moj.primary)).contentShape(Capsule())
+                                Label("تعديل التقدم", systemImage: "lock")
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.moj(.outline, size: 15, height: 44))
                         }
                     }
                 }
                 .fixedSize()
             }
             .reveal()
-            if section == 0 { SubjectsProgress() } else { StatsView() }
+            Group {
+                if section == 0 { SubjectsProgress().transition(.opacity.combined(with: .offset(y: 10))) }
+                else { StatsView().transition(.opacity.combined(with: .offset(y: 10))) }
+            }
+            .animation(Motion.out(0.45), value: section)
         }
         .onChange(of: section) { _, _ in model.markTransition() }
     }
@@ -74,15 +61,15 @@ struct SubjectsProgress: View {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: 16, alignment: .top)], spacing: 16) {
                     ForEach(Array(model.selectedSubjects.enumerated()), id: \.element.id) { i, s in
-                        SubjectCard(subject: s).reveal(0.06 * Double(i))
+                        SubjectCard(subject: s).reveal(Motion.stagger(i, base: 0.05)).hoverLift()
                     }
                 }
                 .padding(2)
             }
             .scrollIndicators(.never)
             HStack(spacing: 18) {
-                legend(fill: Moj.tealButton, stroke: nil, "نجحت أو خلّصت")
-                legend(fill: Moj.mint, stroke: Moj.tealDeep, "مُعفى من الشخص الثاني")
+                legend(fill: Moj.inkSecondary, stroke: nil, "نجحت أو خلّصت (بلون المادة)")
+                legend(fill: .clear, stroke: Moj.inkSecondary, "مُعفى من الشخص الثاني")
                 legend(fill: .clear, stroke: Moj.outline, "باقي")
             }
         }
@@ -106,32 +93,38 @@ struct SubjectCard: View {
         let f = model.subjectFraction(subject)
         let lessons = model.lessons(of: subject).flatMap { $0.1 }
         let done = lessons.filter { model.progress(LessonKey.make(subject.id, $0.id)).status.isComplete }.count
+        let t = SubjectStyle.tint(subject.id)
         VStack(alignment: .leading, spacing: 12) {
-            ZStack {
-                WaterTank(fraction: max(f, 0.04), cornerRadius: 22, background: Moj.surfaceSoft)
-                CountUp(target: f * 100, suffix: "٪").font(MojFont.display(46, .bold))
-                    .foregroundStyle(f >= 0.55 ? Color.white : Moj.ink)
-            }
-            .frame(height: 140)
-            HStack(alignment: .firstTextBaseline) {
-                Text(subject.name).mojDisplay(21, .bold)
+            HStack(spacing: 10) {
+                SubjectIcon(subjectId: subject.id, size: 36)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(subject.name).mojDisplay(19, .semibold, t.text)
+                    Text("\(AR.n(done)) من \(AR.lessonsWord(lessons.count))" + (subject.hasTests ? "" : "، بدون اختبارات")).mojText(13, .regular, Moj.muted)
+                }
                 Spacer()
-                Text("\(AR.n(done)) من \(AR.n(lessons.count))" + (subject.hasTests ? "" : "، بدون اختبارات")).mojText(13, .regular, Moj.muted)
             }
+            ZStack {
+                WaterTank(fraction: max(f, 0.04), cornerRadius: 18, tint: t)
+                CountUp(target: f * 100, suffix: "٪").font(MojFont.display(40, .semibold))
+                    .foregroundStyle(f >= 0.55 ? Color.white : t.text)
+            }
+            .frame(height: 120)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
                 ForEach(Array(lessons.enumerated()), id: \.element.id) { i, l in lessonChip(l, number: i + 1) }
             }
         }
-        .padding(14)
+        .padding(16)
         .mojCard()
+        .environment(\.mojTint, t)
         .overlay {
             if model.editingProgress {
-                RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Moj.tealButton, lineWidth: 2)
+                RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(t.solid, lineWidth: 2)
             }
         }
     }
 
     private func lessonChip(_ l: Lesson, number: Int) -> some View {
+        let tint = SubjectStyle.tint(subject.id)
         let key = LessonKey.make(subject.id, l.id)
         let p = model.progress(key)
         let pending = model.pendingExempt[key]
@@ -148,17 +141,18 @@ struct SubjectCard: View {
             }
         } label: {
             Text(AR.n(number)).font(MojFont.text(14, .medium))
-                .foregroundStyle(passed ? Color.white : exempt ? Moj.tealDeep : Moj.inkSecondary)
-                .frame(maxWidth: .infinity, minHeight: 36)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(passed ? Moj.tealButton : exempt ? Moj.mint : Color.clear))
+                .foregroundStyle(passed ? Color.white : exempt ? tint.text : Moj.inkSecondary)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(passed ? tint.solid : exempt ? tint.soft : Color.clear))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(passed ? Color.clear : exempt ? Moj.tealDeep : Moj.outline, lineWidth: 1.5))
+                    .strokeBorder(passed ? Color.clear : exempt ? tint.solid : Moj.line, lineWidth: 1))
                 .overlay(alignment: .topTrailing) {
-                    if pending != nil { Circle().fill(Moj.amber).frame(width: 8, height: 8).offset(x: 2, y: -2) }
+                    if pending != nil { Circle().fill(Moj.warning.solid).frame(width: 8, height: 8).offset(x: 2, y: -2) }
                 }
                 .contentShape(Rectangle())
+                .animation(Motion.spring, value: exempt)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale(scale: 0.92))
         .help(l.title)
         .accessibilityLabel("الدرس \(AR.n(number))، \(l.title)\(passed ? "، ناجح" : exempt ? "، مُعفى" : "")")
     }
@@ -167,17 +161,13 @@ struct SubjectCard: View {
 struct StatsView: View {
     @Environment(AppModel.self) private var model
     @State private var today = true
+    @State private var grown = false
 
     var body: some View {
         let s = model.core?.stats(todayOnly: today)
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 2) {
-                    PillButton(title: "اليوم", on: today) { today = true }
-                    PillButton(title: "الفترة كاملة", on: !today) { today = false }
-                }
-                .padding(4)
-                .mojCard(radius: 999)
+                Segmented(options: [(true, "اليوم"), (false, "الفترة كاملة")], selection: $today)
                 if let s {
                     if !s.hasAnyData {
                         VStack(spacing: 8) {
@@ -190,12 +180,12 @@ struct StatsView: View {
                     }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14),
                                         GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-                        StatTile(title: "وقت المذاكرة", value: AR.duration(s.studySeconds), note: nil)
-                        StatTile(title: "الدروس المنجزة", value: "\(AR.n(s.lessonsDone)) من \(AR.n(s.lessonsTotal))", note: nil)
+                        StatTile(title: "وقت المذاكرة", value: AR.duration(s.studySeconds), note: nil, icon: "clock", tint: SubjectStyle.math).reveal(0.04)
+                        StatTile(title: "الدروس المنجزة", value: "\(AR.n(s.lessonsDone)) من \(AR.n(s.lessonsTotal))", note: nil, icon: "book", tint: SubjectStyle.biology).reveal(0.08)
                         StatTile(title: "البريكات", value: AR.n(s.shortBreaks + s.longBreaks),
-                                 note: "\(AR.n(s.longBreaks)) طويل، \(AR.n(Int(s.breakMinutes))) دقيقة، أكل \(AR.n(s.meals))")
+                                 note: "\(AR.n(s.longBreaks)) طويل، \(AR.n(Int(s.breakMinutes))) دقيقة، أكل \(AR.n(s.meals))", icon: "cup.and.saucer", tint: SubjectStyle.physics).reveal(0.12)
                         StatTile(title: "أهداف الساعة", value: s.goalsTotal == 0 ? "—" : AR.percent(Double(s.goalsAchieved) / Double(s.goalsTotal) * 100),
-                                 note: "\(AR.n(s.goalsAchieved)) من \(AR.n(s.goalsTotal))")
+                                 note: "\(AR.n(s.goalsAchieved)) من \(AR.n(s.goalsTotal))", icon: "checkmark.seal", tint: SubjectStyle.chemistry).reveal(0.16)
                     }
                     HStack(alignment: .top, spacing: 14) {
                         dailyChart(s).frame(maxWidth: .infinity).layoutPriority(1.4)
@@ -213,7 +203,7 @@ struct StatsView: View {
         .onChange(of: today) { _, _ in model.markTransition() }
     }
 
-    private func cardTitle(_ t: String) -> some View { Text(t).mojDisplay(19, .bold) }
+    private func cardTitle(_ t: String) -> some View { Text(t).mojDisplay(18, .semibold) }
 
     private func dailyChart(_ s: StatsSnapshot) -> some View {
         let days = Array(s.daily.suffix(7))
@@ -234,17 +224,20 @@ struct StatsView: View {
                             VStack {
                                 Spacer(minLength: 0)
                                 UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 4, bottomTrailingRadius: 4, topTrailingRadius: 10)
-                                    .fill(isToday ? Moj.tealButton : Moj.foam)
-                                    .frame(width: min(44, g.size.width), height: max(4, g.size.height * h / maxH))
+                                    .fill(isToday ? Moj.tealButton : MojTint.brand.foam)
+                                    .frame(width: min(44, g.size.width), height: max(4, g.size.height * h / maxH * (grown ? 1 : 0.02)))
+                                    .animation(Motion.slowSpring.delay(0.05 * Double(days.firstIndex(where: { $0.id == d.id }) ?? 0)), value: grown)
                             }
                             .frame(maxWidth: .infinity)
                         }
                         Text(isToday ? "اليوم" : AR.date(d.date, style: "EEEE")).mojText(12.5, .regular, Moj.muted).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity)
+                    .help("\(AR.duration(d.seconds)) مذاكرة")
                 }
             }
             .frame(height: 170)
+            .onAppear { grown = true }
             .padding(.top, 8)
         }
         .padding(20)
@@ -325,6 +318,7 @@ struct StatsView: View {
                 let pct = sub.seconds / total
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
+                        SubjectIcon(subjectId: sub.subjectId, size: 24)
                         Text(model.catalog?.subject(id: sub.subjectId)?.name ?? sub.subjectId).mojText(13.5)
                         Spacer()
                         Text("\(AR.n(Int((pct * 100).rounded())))٪ من وقتك، \(AR.n(sub.remainingLessons)) باقي").mojText(13, .regular, Moj.muted)
@@ -332,10 +326,12 @@ struct StatsView: View {
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Moj.track)
-                            Capsule().fill(Moj.tealButton).frame(width: max(4, g.size.width * pct))
+                            Capsule().fill(SubjectStyle.tint(sub.subjectId).solid).frame(width: max(4, g.size.width * pct * (grown ? 1 : 0)))
+                                .animation(Motion.slowSpring, value: grown)
                         }
                     }
                     .frame(height: 8)
+                    .help("\(AR.duration(sub.seconds))")
                 }
             }
         }
@@ -355,11 +351,19 @@ struct StatTile: View {
     var title: String
     var value: String
     var note: String?
+    var icon: String = "chart.bar.xaxis"
+    var tint: MojTint = .brand
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).mojText(13, .regular, Moj.muted)
-            Text(value).mojDisplay(34, .bold).lineLimit(1).minimumScaleFactor(0.6)
-            if let note { Text(note).mojText(13, .regular, Moj.tealText) }
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 14)).foregroundStyle(tint.text)
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint.soft))
+                Text(title).mojText(13, .regular, Moj.muted)
+            }
+            Text(value).mojDisplay(32, .semibold, tint.text).lineLimit(1).minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+            if let note { Text(note).mojText(13, .regular, Moj.muted) }
         }
         .padding(.horizontal, 20).padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .topLeading)

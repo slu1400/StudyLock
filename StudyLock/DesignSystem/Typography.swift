@@ -2,8 +2,11 @@ import SwiftUI
 import CoreText
 import AppKit
 
-/// الخطوط: El Messiri للعناوين والأرقام الكبيرة، وReadex Pro للنص. الاثنين OFL ومضمّنين.
+/// الخطوط (كلها OFL ومضمّنة): النص Readex Pro دائماً، والعناوين والأرقام الكبيرة حسب التركيبة:
+/// أ = Rubik (مستدير، الافتراضي)، ب = Baloo Bhaijaan 2 (مستدير جداً)، ج = Readex Pro بوزن أثقل.
 enum MojFont {
+    static var current: MojPrefs.FontSet = .a
+
     static func registerBundledFonts() {
         guard let dir = Bundle.main.resourceURL?.appendingPathComponent("Fonts"),
               let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
@@ -22,20 +25,43 @@ enum MojFont {
         Font(nsFont(display: false, size: max(13, size), weight: weight))
     }
 
-    // الخطين «متغيّرين» (variable): نحدد الوزن بمحور wght مباشرة عشان يطلع نفس وزن التصميم بالضبط.
+    // الخطوط «متغيّرة» (variable): نحدد الوزن بمحور wght مباشرة عشان يطلع نفس وزن التصميم بالضبط.
     private static var cache: [String: NSFont] = [:]
     private static let lock = NSLock()
 
+    static func clearCache() { lock.lock(); cache = [:]; lock.unlock() }
+
+    private enum Family { case readex, rubik, baloo
+        var names: [String] {
+            switch self {
+            case .readex: return ["ReadexPro-Regular", "Readex Pro"]
+            case .rubik: return ["Rubik-Light", "Rubik-Regular", "Rubik"]
+            case .baloo: return ["BalooBhaijaan2-Regular", "Baloo Bhaijaan 2"]
+            }
+        }
+        var family: String {
+            switch self { case .readex: return "Readex Pro"; case .rubik: return "Rubik"; case .baloo: return "Baloo Bhaijaan 2" }
+        }
+        var range: ClosedRange<Int> {
+            switch self { case .readex: return 200...700; case .rubik: return 300...900; case .baloo: return 400...800 }
+        }
+    }
+
     static func nsFont(display: Bool, size: CGFloat, weight: Font.Weight) -> NSFont {
-        let w = wght(weight, display: display)
-        let key = "\(display)-\(size)-\(w)"
+        let fam: Family = !display ? .readex : (current == .a ? .rubik : current == .b ? .baloo : .readex)
+        var w = wght(weight)
+        // ج: العناوين Readex بوزن أثقل شوي. Rubik وBaloo أثقل بصرياً فنخففهم درجة.
+        if display && fam == .readex { w = max(w, 600) }
+        if display && fam == .rubik { w = max(400, w - 50) }
+        if display && fam == .baloo { w = max(500, w - 50) }
+        w = min(fam.range.upperBound, max(fam.range.lowerBound, w))
+        let key = "\(fam)-\(size)-\(w)"
         lock.lock(); defer { lock.unlock() }
         if let f = cache[key] { return f }
-        let names = display ? ["ElMessiri-Regular", "El Messiri"] : ["ReadexPro-Regular", "Readex Pro"]
         var base: NSFont? = nil
-        for n in names { if let f = NSFont(name: n, size: size) { base = f; break } }
+        for n in fam.names { if let f = NSFont(name: n, size: size) { base = f; break } }
         if base == nil {
-            base = NSFontManager.shared.font(withFamily: display ? "El Messiri" : "Readex Pro", traits: [], weight: 5, size: size)
+            base = NSFontManager.shared.font(withFamily: fam.family, traits: [], weight: 5, size: size)
         }
         guard let base else { return NSFont.systemFont(ofSize: size, weight: .regular) }
         let tag = NSNumber(value: 0x7767_6874) // 'wght'
@@ -45,18 +71,15 @@ enum MojFont {
         return f
     }
 
-    private static func wght(_ weight: Font.Weight, display: Bool) -> Int {
-        let v: Int
+    private static func wght(_ weight: Font.Weight) -> Int {
         switch weight {
-        case .ultraLight, .thin: v = 200
-        case .light: v = 300
-        case .medium: v = 500
-        case .semibold: v = 600
-        case .bold, .heavy, .black: v = 700
-        default: v = 400
+        case .ultraLight, .thin: return 200
+        case .light: return 300
+        case .medium: return 500
+        case .semibold: return 600
+        case .bold, .heavy, .black: return 700
+        default: return 400
         }
-        // El Messiri من ٤٠٠ إلى ٧٠٠، وReadex Pro من ١٦٠ إلى ٧٠٠.
-        return display ? max(400, min(700, v)) : max(200, min(700, v))
     }
 }
 

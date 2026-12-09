@@ -8,9 +8,16 @@ struct ResultView: View {
     }
 
     private func content(_ r: TestResult) -> some View {
-        GeometryReader { geo in
+        let tint = r.isReview ? MojTint.brand : SubjectStyle.tint(r.lessonKey.map(LessonKey.subjectId))
+        return GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                ResultWater(fraction: r.isReview || r.passed ? 0.40 : 0.22)
+                ResultWater(fraction: r.isReview || r.passed ? 0.40 : 0.22, tint: tint)
+                if r.passed && !r.isReview {
+                    Droplets(tint: tint)
+                        .frame(height: geo.size.height * 0.6)
+                        .offset(y: -geo.size.height * 0.40)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
                 Group {
                     if r.isReview { review(r, geo.size) }
                     else if r.passed { pass(r, geo.size) }
@@ -19,6 +26,7 @@ struct ResultView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .environment(\.mojTint, tint)
     }
 
     private func lessonName(_ r: TestResult) -> String {
@@ -40,7 +48,7 @@ struct ResultView: View {
     private func pass(_ r: TestResult, _ size: CGSize) -> some View {
         let next = nextLesson(after: r.lessonKey)
         return VStack(spacing: 10) {
-            CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(120, .bold)).foregroundStyle(Moj.ink).reveal()
+            CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(110, .semibold)).foregroundStyle(Moj.ink).reveal()
             Text(correctLine(r) + (lessonName(r).isEmpty ? "" : "، \(lessonName(r))")).mojText(16, .regular, Moj.inkSecondary).reveal(0.4)
             if let b = r.bestScore, r.wasAlreadyPassed {
                 Text("أفضل درجة لك \(AR.n(Int(b.rounded())))٪، وتبقى محسوبة").mojText(13.5, .regular, Moj.inkSecondary)
@@ -50,7 +58,13 @@ struct ResultView: View {
                     .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(Moj.surface)).reveal(0.5)
             }
             Spacer(minLength: 0)
-            Text(r.wasAlreadyPassed ? "نجحت مرة ثانية" : "نجحت في الدرس").mojDisplay(38, .bold, .white).reveal(0.9)
+            ZStack {
+                Circle().fill(Color.white.opacity(0.22))
+                DrawnCheck(color: .white, lineWidth: 5, delay: 1.0).frame(width: 34, height: 34)
+            }
+            .frame(width: 60, height: 60)
+            .reveal(0.8)
+            Text(r.wasAlreadyPassed ? "نجحت مرة ثانية" : "نجحت في الدرس").mojDisplay(36, .semibold, .white).reveal(0.9)
             if let saved = savedLine(r) {
                 Text(saved).mojText(14, .regular, .white)
                     .padding(.horizontal, 14).padding(.vertical, 7)
@@ -81,7 +95,7 @@ struct ResultView: View {
             return a + "، " + b
         }()
         return VStack(spacing: 10) {
-            (Text(AR.n(r.correctCount)) + Text(" من \(AR.n(r.total))")).font(MojFont.display(110, .bold)).foregroundStyle(Moj.ink).reveal()
+            (Text(AR.n(r.correctCount)) + Text(" من \(AR.n(r.total))")).font(MojFont.display(96, .semibold)).foregroundStyle(Moj.ink).reveal()
             Text("اختبار مراجعة من «أخطائي»").mojText(16, .regular, Moj.inkSecondary).reveal(0.4)
             Spacer(minLength: 0)
             Text(headline).mojDisplay(34, .bold, .white).multilineTextAlignment(.center).reveal(0.9)
@@ -103,7 +117,7 @@ struct ResultView: View {
         let need = min(r.total, Int(floor(Double(r.total) * pass / 100)) + 1)
         return HStack(alignment: .center, spacing: 28) {
             VStack(spacing: 10) {
-                CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(110, .bold)).foregroundStyle(Moj.ink)
+                CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(96, .semibold)).foregroundStyle(Moj.ink)
                 Text(correctLine(r)).mojText(16, .regular, Moj.inkSecondary)
                 Text(r.wasAlreadyPassed ? "الدرس باقي ناجح" : "تحتاج أكثر من \(AR.n(Int(pass)))٪").mojDisplay(26, .bold).padding(.top, 8)
                 Text(r.wasAlreadyPassed
@@ -127,9 +141,9 @@ struct ResultView: View {
             if !r.wrong.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("الأسئلة اللي غلطت فيها (\(AR.n(r.wrong.count)))").mojDisplay(20, .bold)
-                        ForEach(r.wrong) { w in
-                            WrongCard(item: w, number: nil)
+                        Text("الأسئلة اللي غلطت فيها (\(AR.n(r.wrong.count)))").mojDisplay(20, .semibold)
+                        ForEach(Array(r.wrong.enumerated()), id: \.element.id) { i, w in
+                            WrongCard(item: w, number: nil).reveal(Motion.stagger(i, base: 0.3))
                         }
                     }
                     .padding(20)
@@ -173,22 +187,23 @@ struct WrongCard: View {
                 if let p = item.question.page { Text("صفحة \(AR.n(p))").mojText(13, .regular, Moj.muted) }
             }
             Text(item.question.text).mojText(15).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
-            Text("إجابتك: \(answerText(item.yourAnswer))").mojText(14, .regular, Moj.mistakeText)
-            Text("الصح: \(answerText(item.correct))").mojText(14, .regular, Moj.tealText)
+            Label("إجابتك: \(answerText(item.yourAnswer))", systemImage: "xmark").mojText(14, .regular, Moj.error.text)
+            Label("الصح: \(answerText(item.correct))", systemImage: "checkmark").mojText(14, .regular, Moj.success.text)
             if let e = item.explanation, !e.isEmpty {
                 Text(e).mojText(13.5, .regular, Moj.inkSecondary).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
                 Button { model.reportingQuestion = item.key } label: {
-                    Text("بلّغ عن السؤال").mojText(13, .regular, Moj.muted).padding(.vertical, 4).contentShape(Rectangle())
+                    Label("بلّغ عن السؤال", systemImage: "flag").mojText(13, .regular, Moj.muted).padding(.vertical, 4).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Moj.surfaceSoft))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.surfaceSoft))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Moj.line, lineWidth: 1))
     }
 
     private func answerText(_ v: AnswerValue?) -> String {
@@ -203,6 +218,7 @@ struct WrongCard: View {
 /// الماء في شاشة النتيجة: يطلع من تحت مع موج وفقاعات.
 struct ResultWater: View {
     var fraction: CGFloat
+    var tint: MojTint = .brand
     @State private var shown: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -210,11 +226,11 @@ struct ResultWater: View {
         GeometryReader { g in
             let h = g.size.height * shown
             ZStack(alignment: .top) {
-                WaveLayer(color: Moj.foam, amplitude: 9, baseline: 0.45, period: 12, reversed: true, wavelength: 400)
+                WaveLayer(color: tint.foam, amplitude: 9, baseline: 0.45, period: 12, reversed: true, wavelength: 400)
                     .frame(height: 70).offset(y: -30)
-                WaveLayer(color: Moj.teal, amplitude: 9, baseline: 0.45, period: 7, wavelength: 400)
+                WaveLayer(color: tint.solid, amplitude: 9, baseline: 0.45, period: 7, wavelength: 400)
                     .frame(height: 70).offset(y: -20)
-                Rectangle().fill(Moj.tealButton).padding(.top, 22)
+                Rectangle().fill(tint.solid).padding(.top, 22)
                 Bubbles().frame(height: max(0, h - 20)).offset(y: 20)
             }
             .frame(height: h)
@@ -225,7 +241,7 @@ struct ResultWater: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .onAppear {
-            if reduceMotion { shown = fraction } else { withAnimation(Motion.out(1.8)) { shown = fraction } }
+            if reduceMotion { shown = fraction } else { withAnimation(.spring(response: 1.6, dampingFraction: 0.75)) { shown = fraction } }
         }
     }
 }
@@ -233,16 +249,22 @@ struct ResultWater: View {
 /// أزرار فوق الماء: أبيض مصمت أو بحد أبيض.
 struct OnWaterStyle: ButtonStyle {
     var solid: Bool
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: Configuration) -> some View { OnWaterBody(configuration: configuration, solid: solid) }
+    private struct OnWaterBody: View {
+        let configuration: Configuration
+        let solid: Bool
+        @Environment(\.mojTint) private var tint
+        var body: some View {
         configuration.label
-            .font(solid ? MojFont.display(19, .semibold) : MojFont.text(16))
-            .foregroundStyle(solid ? Color(nsColor: NSColor(hex: 0x0B2E33)) : .white)
+            .font(solid ? MojFont.display(18, .semibold) : MojFont.text(16))
+            .foregroundStyle(solid ? tint.solid : .white)
             .padding(.horizontal, solid ? 32 : 26).frame(height: solid ? 56 : 54)
             .background(Capsule().fill(solid ? Color.white : Color.clear))
             .overlay(Capsule().strokeBorder(solid ? Color.clear : Color.white.opacity(0.75), lineWidth: 1.5))
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(Motion.out(0.3), value: configuration.isPressed)
+            .animation(Motion.spring, value: configuration.isPressed)
+        }
     }
 }
 

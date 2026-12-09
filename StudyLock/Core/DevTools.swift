@@ -131,6 +131,18 @@ enum SnapshotRunner {
             model.select(tab: .subject(noTests.id))
             await shot("04-subject-no-tests", model, dir: dir)
         }
+        for s in model.selectedSubjects.dropFirst() where s.hasTests {
+            model.select(tab: .subject(s.id))
+            await shot("04-subject-\(s.id)", model, dir: dir)
+        }
+        MojPrefs.shared.setFontSet(.b)
+        await shot("04-font-b", model, dir: dir)
+        MojPrefs.shared.setFontSet(.c)
+        await shot("04-font-c", model, dir: dir)
+        MojPrefs.shared.setFontSet(.a)
+        model.reading = true
+        await shot("04-reading", model, dir: dir)
+        model.reading = false
         model.select(tab: .progress)
         await shot("05-progress", model, dir: dir)
         model.select(tab: .mistakes)
@@ -145,6 +157,7 @@ enum SnapshotRunner {
                 }
                 model.test = t
             }
+            await shot("07-test-answered", model, dir: dir, settle: 1.5)
             model.submitTest()
             await shot("08-result", model, dir: dir)
             model.result = nil

@@ -3,17 +3,23 @@ import SwiftUI
 // MARK: - الحركة
 
 enum Motion {
-    /// cubic-bezier(.16,1,.3,1)
+    /// cubic-bezier(.16,1,.3,1) للانتقالات الكبيرة
     static func out(_ d: Double) -> Animation { .timingCurve(0.16, 1, 0.3, 1, duration: d) }
     /// cubic-bezier(.7,0,.2,1) لحركة الفتح
     static func drain(_ d: Double) -> Animation { .timingCurve(0.7, 0, 0.2, 1, duration: d) }
-    static let tab = out(0.6)
-    static let reveal = out(0.9)
+    /// نابض للتفاعلات الصغيرة (ضغط، تحديد، ✓، تبديل).
+    static let spring = Animation.spring(response: 0.35, dampingFraction: 0.78)
+    /// نابض بطيء للخزانات وأشرطة التقدم.
+    static let slowSpring = Animation.spring(response: 1.3, dampingFraction: 0.82)
+    static let tab = spring
+    static let reveal = out(0.7)
+    /// التأخير المتدرّج بين عناصر القوائم.
+    static func stagger(_ i: Int, base: Double = 0) -> Double { base + 0.05 * Double(min(i, 12)) }
 }
 
 private struct AmbientKey: EnvironmentKey { static let defaultValue = true }
 extension EnvironmentValues {
-    /// الحركة المتكررة (الموج والفقاعات) شغالة أو لا. توقف بعد ٦٠ ثانية من آخر انتقال وأثناء القراءة.
+    /// الحركة المتكررة (الموج والفقاعات) شغالة أو لا. توقف أثناء القراءة وحل الاختبار والطاقة المنخفضة.
     var mojAmbient: Bool {
         get { self[AmbientKey.self] }
         set { self[AmbientKey.self] = newValue }
@@ -22,49 +28,54 @@ extension EnvironmentValues {
 
 // MARK: - البطاقة
 
+/// بطاقة: سطح + حد رفيع + ظلين صغيرين محايدين (فاتح). الداكن: حد بدون ظل.
 struct MojCard: ViewModifier {
-    var radius: CGFloat = 28
+    var radius: CGFloat = 24
     var padding: CGFloat = 0
     var fill: Color = Moj.surface
+    var lifted = false
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
             .padding(padding)
             .background {
-                // الظل على الشكل بس (مو على النص اللي داخله): 0 24 50 -30 بلون ink شفافية ٠٫٣٥.
-                ZStack {
-                    if scheme != .dark {
-                        GeometryReader { g in
-                            let inset = min(30, min(g.size.width, g.size.height) * 0.3)
-                            RoundedRectangle(cornerRadius: max(0, min(radius, g.size.height / 2) - inset / 2), style: .continuous)
-                                .fill(Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.35)))
-                                .padding(inset)
-                                .offset(y: 24)
-                                .blur(radius: 22)
-                        }
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .fill(Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.04)))
-                            .offset(y: 1)
-                    }
-                    RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill)
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(scheme == .dark ? Moj.line : Color.clear, lineWidth: 1)
-                }
+                shape.fill(fill)
+                    .shadow(color: scheme == .dark ? .clear : .black.opacity(0.06), radius: 1, y: 1)
+                    .shadow(color: scheme == .dark ? .clear : .black.opacity(lifted ? 0.11 : 0.07), radius: lifted ? 9 : 6, y: lifted ? 6 : 4)
             }
+            .overlay(shape.strokeBorder(Moj.line, lineWidth: 1))
     }
 }
 
 extension View {
-    func mojCard(radius: CGFloat = 28, padding: CGFloat = 0, fill: Color = Moj.surface) -> some View {
+    func mojCard(radius: CGFloat = 24, padding: CGFloat = 0, fill: Color = Moj.surface) -> some View {
         modifier(MojCard(radius: radius, padding: padding, fill: fill))
     }
+}
+
+/// مرور الماوس: ارتفاع نقطتين (٠٫٢ ث).
+struct HoverLift: ViewModifier {
+    var amount: CGFloat = 2
+    @State private var over = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content
+            .offset(y: over && !reduceMotion ? -amount : 0)
+            .animation(.easeOut(duration: 0.2), value: over)
+            .onHover { over = $0 }
+    }
+}
+
+extension View {
+    func hoverLift(_ amount: CGFloat = 2) -> some View { modifier(HoverLift(amount: amount)) }
 }
 
 // MARK: - الأزرار
 
 struct MojButtonStyle: ButtonStyle {
-    enum Kind { case primary, teal, soft, ghost, outline, danger, sand, onDark }
+    enum Kind { case primary, teal, tint, soft, ghost, outline, danger, sand, onDark }
     var kind: Kind = .primary
     var size: CGFloat = 16
     var height: CGFloat = 48
@@ -79,6 +90,8 @@ struct MojButtonStyle: ButtonStyle {
         let style: MojButtonStyle
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.mojTint) private var tint
+        @State private var hover = false
 
         var body: some View {
             let (bg, fg, stroke) = colors
@@ -89,20 +102,23 @@ struct MojButtonStyle: ButtonStyle {
                 .frame(minWidth: 44, minHeight: max(44, style.height))
                 .frame(maxWidth: style.expand ? .infinity : nil)
                 .background(Capsule().fill(bg))
-                .overlay(Capsule().strokeBorder(stroke, lineWidth: stroke == .clear ? 0 : 1.5))
+                .overlay(Capsule().fill(Color.white.opacity(hover && enabled && style.kind != .ghost ? 0.08 : 0)))
+                .overlay(Capsule().strokeBorder(stroke, lineWidth: stroke == .clear ? 0 : 1))
                 .contentShape(Capsule())
                 .opacity(enabled ? 1 : 0.45)
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-                .animation(Motion.out(0.3), value: configuration.isPressed)
+                .animation(Motion.spring, value: configuration.isPressed)
+                .onHover { hover = $0 }
         }
 
         var colors: (Color, Color, Color) {
             switch style.kind {
             case .primary: return (Moj.primary, Moj.onPrimary, .clear)
             case .teal: return (Moj.tealButton, .white, .clear)
-            case .soft: return (Moj.mint, Moj.tealDeep, .clear)
+            case .tint: return (tint.solid, .white, .clear)
+            case .soft: return (tint.soft, tint.text, .clear)
             case .ghost: return (.clear, Moj.ink, .clear)
-            case .outline: return (Moj.surface, Moj.ink, Moj.outline)
+            case .outline: return (Moj.surface, Moj.ink, Moj.line)
             case .danger: return (Moj.dangerBg, Moj.danger, Moj.dangerLine)
             case .sand: return (Moj.sand, Moj.sandText, .clear)
             case .onDark: return (Color.white.opacity(0.18), .white, Color.white.opacity(0.35))
@@ -123,35 +139,118 @@ extension ButtonStyle where Self == MojButtonStyle {
     }
 }
 
-/// مفتاح مقسّم بشكل كبسولة (المنهج / الشروحات، اليوم / الفترة).
+/// زر أيقونة (الأدوات): دائرة ٤٠ بحد رفيع، soft عند المرور، primary عند التفعيل.
+struct IconButton: View {
+    var icon: String
+    var label: String
+    var on = false
+    var size: CGFloat = 40
+    var action: () -> Void
+    @State private var hover = false
+    @Environment(\.mojTint) private var tint
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(on ? Moj.onPrimary : (hover ? tint.text : Moj.inkSecondary))
+                .frame(width: size, height: size)
+                .background(Circle().fill(on ? Moj.primary : (hover ? tint.soft : Moj.surface)))
+                .overlay(Circle().strokeBorder(on ? Color.clear : Moj.line, lineWidth: 1))
+                .frame(width: max(44, size), height: max(44, size))
+                .contentShape(Circle())
+                .animation(Motion.spring, value: on)
+                .animation(.easeOut(duration: 0.15), value: hover)
+        }
+        .buttonStyle(PressScale())
+        .onHover { hover = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// ضغط بنابض ٠٫٩٧ لأي زر بدون شكل.
+struct PressScale: ButtonStyle {
+    var scale: CGFloat = 0.94
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .animation(Motion.spring, value: configuration.isPressed)
+    }
+}
+
+/// أيقونة المادة: مربع زواياه ١٠ بخلفية soft ورمز بلون text.
+struct SubjectIcon: View {
+    var subjectId: String?
+    var size: CGFloat = 36
+    var filled = false
+    var body: some View {
+        let t = SubjectStyle.tint(subjectId)
+        Image(systemName: SubjectStyle.icon(subjectId))
+            .font(.system(size: size * 0.46, weight: filled ? .semibold : .regular))
+            .foregroundStyle(filled ? Color.white : t.text)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(filled ? t.solid : t.soft))
+            .accessibilityHidden(true)
+    }
+}
+
+/// حلقة تقدم صغيرة بلون المادة.
+struct ProgressRing: View {
+    var fraction: Double
+    var tint: MojTint
+    var size: CGFloat = 22
+    var lineWidth: CGFloat = 3
+    @State private var shown: Double = 0
+    var body: some View {
+        ZStack {
+            Circle().stroke(Moj.track, lineWidth: lineWidth)
+            Circle().trim(from: 0, to: max(0.001, shown))
+                .stroke(tint.solid, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size)
+        .onAppear { withAnimation(Motion.slowSpring.delay(0.2)) { shown = fraction } }
+        .onChange(of: fraction) { _, v in withAnimation(Motion.slowSpring) { shown = v } }
+        .accessibilityLabel(AR.percent(fraction * 100))
+    }
+}
+
+/// مفتاح مقسّم بشكل كبسولة (المنهج / الشروحات، اليوم / الفترة) مع مؤشر منزلق.
 struct Segmented<T: Hashable>: View {
     let options: [(T, String)]
     @Binding var selection: T
+    var useTint = false
     @Namespace private var ns
+    @Environment(\.mojTint) private var tint
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options.indices, id: \.self) { i in
                 let value = options[i].0
                 let label = options[i].1
-                Button { withAnimation(Motion.tab) { selection = value } } label: {
+                let on = selection == value
+                Button { withAnimation(Motion.spring) { selection = value } } label: {
                     Text(label)
                         .font(MojFont.text(14, .medium))
-                        .foregroundStyle(selection == value ? Moj.onPrimary : Moj.inkSecondary)
+                        .foregroundStyle(on ? (useTint ? Color.white : Moj.onPrimary) : Moj.inkSecondary)
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 36)
+                        .frame(minHeight: 34)
                         .background {
-                            if selection == value {
-                                Capsule().fill(Moj.primary).matchedGeometryEffect(id: "seg", in: ns)
+                            if on {
+                                Capsule().fill(useTint ? tint.solid : Moj.primary).matchedGeometryEffect(id: "seg", in: ns)
                             }
                         }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(4)
-        .mojCard(radius: 999)
+        .padding(3)
+        .background(Capsule().fill(Moj.surfaceSoft))
+        .overlay(Capsule().strokeBorder(Moj.line, lineWidth: 1))
     }
 }
 
@@ -202,37 +301,42 @@ struct WaveLayer: View {
     }
 }
 
-/// خزان ماء بالنسبة (التقدم).
+/// خزان ماء بالنسبة (التقدم)، بلون المادة.
 struct WaterTank: View {
     var fraction: Double
     var cornerRadius: CGFloat = 22
-    var background: Color = Moj.track
+    var background: Color? = nil
+    var tint: MojTint? = nil
     @State private var shown: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mojTint) private var envTint
 
     var body: some View {
+        let t = tint ?? envTint
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                background
+                (background ?? t.soft)
                 let h = max(0, min(1, shown)) * geo.size.height
                 ZStack(alignment: .top) {
-                    WaveLayer(color: Moj.foam, amplitude: 5, baseline: 0.0, period: 12, reversed: true, wavelength: 140)
+                    WaveLayer(color: t.foam, amplitude: 5, baseline: 0.0, period: 12, reversed: true, wavelength: 140)
                         .frame(height: 24).offset(y: -10)
-                    WaveLayer(color: Moj.teal, amplitude: 5, baseline: 0.15, period: 7, wavelength: 160)
+                    WaveLayer(color: t.solid, amplitude: 5, baseline: 0.15, period: 7, wavelength: 160)
                         .frame(height: 24).offset(y: -6)
-                    Rectangle().fill(Moj.teal).padding(.top, 14)
+                    Rectangle().fill(t.solid).padding(.top, 14)
                 }
                 .frame(height: h + (h > 0 ? 10 : 0))
                 .opacity(h > 0 ? 1 : 0)
                 Bubbles().frame(height: geo.size.height * 0.8)
             }
         }
+        .environment(\.layoutDirection, .leftToRight)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .animation(.easeInOut(duration: 0.4), value: t.solidHex)
         .onAppear {
-            if reduceMotion { shown = fraction } else { withAnimation(Motion.out(1.8)) { shown = fraction } }
+            if reduceMotion { shown = fraction } else { withAnimation(Motion.slowSpring.delay(0.15)) { shown = fraction } }
         }
         .onChange(of: fraction) { _, v in
-            if reduceMotion { shown = v } else { withAnimation(Motion.out(1.6)) { shown = v } }
+            if reduceMotion { shown = v } else { withAnimation(Motion.slowSpring) { shown = v } }
         }
         .accessibilityElement()
         .accessibilityLabel("التقدم \(AR.percent(fraction * 100))")
@@ -264,43 +368,33 @@ struct Bubbles: View {
     }
 }
 
-/// شعار «موج»: دائرة فيها موج.
+/// شعار «موج»: دائرة فيها موج يتحرك بهدوء.
 struct MojLogo: View {
-    var size: CGFloat = 40
+    var size: CGFloat = 32
     var body: some View {
         ZStack {
-            Circle().fill(Color(nsColor: NSColor(hex: 0x0B2E33)))
-            WaveLayer(color: Color(nsColor: NSColor(hex: 0x0E9384)), amplitude: size * 0.07, baseline: 0.55, period: 7, wavelength: size)
+            Circle().fill(Moj.fixed(0x0B2E33))
+            WaveLayer(color: Moj.fixed(0x0E9384), amplitude: size * 0.07, baseline: 0.55, period: 7, wavelength: size)
                 .clipShape(Circle())
         }
         .frame(width: size, height: size)
+        .environment(\.mojAmbient, true)
         .accessibilityHidden(true)
     }
 }
 
-/// الخلفية: بقعتين ضبابيتين وموجة تحت.
+/// الخلفية: لون صلب وموجة هادية تحت (بدون بقع ضبابية).
 struct AmbientBackground: View {
-    @Environment(\.mojAmbient) private var ambient
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Moj.background
-                TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !(ambient && !reduceMotion))) { ctx in
-                    let t = ctx.date.timeIntervalSinceReferenceDate
-                    let d1 = CGFloat(sin(t / 22 * 2 * .pi)), d2 = CGFloat(sin(t / 28 * 2 * .pi))
-                    ZStack {
-                        Circle().fill(Moj.blob1).frame(width: 520, height: 520).blur(radius: 80)
-                            .position(x: 140 + d1 * 40, y: 0 + d1 * -30)
-                        Circle().fill(Moj.blob2).frame(width: 420, height: 420).blur(radius: 90).opacity(0.6)
-                            .position(x: geo.size.width + 10 - d2 * 40, y: 330 + d2 * 30)
-                    }
-                }
-                VStack {
-                    Spacer()
-                    WaveLayer(color: Moj.wave, amplitude: 10, baseline: 0.35, period: 12, reversed: true, wavelength: 400)
-                        .frame(height: 110).opacity(0.5)
+        ZStack {
+            Moj.background
+            VStack {
+                Spacer()
+                ZStack(alignment: .bottom) {
+                    WaveLayer(color: Moj.wave, amplitude: 10, baseline: 0.45, period: 16, reversed: true, wavelength: 520)
+                        .frame(height: 120).opacity(0.45)
+                    WaveLayer(color: Moj.wave, amplitude: 8, baseline: 0.55, period: 11, wavelength: 380)
+                        .frame(height: 90).opacity(0.6)
                 }
             }
         }
@@ -312,6 +406,7 @@ struct AmbientBackground: View {
 
 // MARK: - ظهور العناصر
 
+/// انزلاق ١٦ نقطة + تلاشي (بدون تغبيش).
 struct Reveal: ViewModifier {
     var delay: Double = 0
     @State private var shown = false
@@ -320,16 +415,101 @@ struct Reveal: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(shown ? 1 : 0)
-            .offset(y: shown || reduceMotion ? 0 : 20)
-            .blur(radius: shown || reduceMotion ? 0 : 8)
+            .offset(y: shown || reduceMotion ? 0 : 16)
             .onAppear {
-                if reduceMotion { shown = true } else { withAnimation(Motion.reveal.delay(delay)) { shown = true } }
+                if reduceMotion { withAnimation(.easeOut(duration: 0.3)) { shown = true } }
+                else { withAnimation(Motion.reveal.delay(delay)) { shown = true } }
             }
     }
 }
 
 extension View {
     func reveal(_ delay: Double = 0) -> some View { modifier(Reveal(delay: delay)) }
+}
+
+/// نبضة: حلقة رفيعة بلون المادة تتوسع وتتلاشى مرة وحدة (بدل اللمعة).
+struct PulseRing: View {
+    var active: Bool
+    var color: Color
+    @State private var t: CGFloat = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        Capsule()
+            .strokeBorder(color, lineWidth: 2)
+            .scaleEffect(x: 1 + 0.12 * t, y: 1 + 0.45 * t)
+            .opacity(Double(1 - t))
+            .allowsHitTesting(false)
+            .onAppear { run() }
+            .onChange(of: active) { _, _ in run() }
+    }
+    private func run() {
+        guard active, !reduceMotion else { t = 1; return }
+        t = 0
+        withAnimation(.easeOut(duration: 1.1).delay(0.5)) { t = 1 }
+    }
+}
+
+/// ✓ يُرسم بخط متحرك.
+struct DrawnCheck: View {
+    var color: Color = .white
+    var lineWidth: CGFloat = 6
+    var delay: Double = 0
+    @State private var p: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        CheckShape()
+            .trim(from: 0, to: p)
+            .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+            .onAppear {
+                if reduceMotion { p = 1 } else { withAnimation(.easeOut(duration: 0.55).delay(delay)) { p = 1 } }
+            }
+    }
+}
+
+struct CheckShape: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + r.width * 0.18, y: r.minY + r.height * 0.54))
+        p.addLine(to: CGPoint(x: r.minX + r.width * 0.42, y: r.minY + r.height * 0.76))
+        p.addLine(to: CGPoint(x: r.minX + r.width * 0.84, y: r.minY + r.height * 0.28))
+        return p
+    }
+}
+
+/// قطرات تتناثر من سطح الماء مرة وحدة (نجاح الاختبار).
+struct Droplets: View {
+    var tint: MojTint
+    var count = 18
+    @State private var start = Date()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if !reduceMotion {
+            TimelineView(.animation(minimumInterval: 1.0 / 60)) { ctx in
+                Canvas { g, size in
+                    let t = ctx.date.timeIntervalSince(start)
+                    guard t < 2.4 else { return }
+                    for i in 0..<count {
+                        let seed = Double(i) * 12.9898
+                        let rnd = { (k: Double) in (sin(seed * k) * 43758.5453).truncatingRemainder(dividingBy: 1).magnitude }
+                        let delay = rnd(1.7) * 0.35
+                        let tt = max(0, t - delay)
+                        guard tt > 0 else { continue }
+                        let vx = (rnd(3.1) - 0.5) * 260
+                        let vy = -(260 + rnd(5.3) * 260)
+                        let x = size.width * (0.2 + 0.6 * rnd(7.7)) + vx * tt
+                        let y = size.height + vy * tt + 0.5 * 900 * tt * tt
+                        let r = 3 + rnd(9.1) * 5
+                        let alpha = max(0, 1 - tt / 1.8)
+                        let c: Color = i % 3 == 0 ? tint.foam : (i % 3 == 1 ? tint.solid : .white)
+                        g.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r * 1.25, width: r * 2, height: r * 2.5)), with: .color(c.opacity(alpha)))
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+            .onAppear { start = Date() }
+        }
+    }
 }
 
 /// رقم يعد من صفر.
@@ -380,6 +560,8 @@ struct Chip: View {
     var text: String
     var fill: Color = Moj.mint
     var color: Color = Moj.tealDeep
+    init(text: String, fill: Color = Moj.mint, color: Color = Moj.tealDeep) { self.text = text; self.fill = fill; self.color = color }
+    init(text: String, tint: MojTint) { self.text = text; self.fill = tint.soft; self.color = tint.text }
     var body: some View {
         Text(text)
             .font(MojFont.text(13, .medium))
@@ -406,7 +588,7 @@ struct CenteredHero<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(spacing: 18) {
-            Text(title).mojDisplay(44, .bold).multilineTextAlignment(.center).reveal()
+            Text(title).mojDisplay(36, .bold).multilineTextAlignment(.center).reveal()
             if let subtitle { Text(subtitle).mojText(17, .regular, Moj.inkSecondary).multilineTextAlignment(.center).reveal(0.06) }
             content.reveal(0.12)
         }
@@ -417,7 +599,7 @@ struct CenteredHero<Content: View>: View {
 
 // MARK: - لوحة الأرقام (مثل النموذج)
 
-/// زر لوحة الأرقام: زاوية ١٨، خط El Messiri، خلفية بلون الخلفية. «تم» بلون الأزرار الرئيسية.
+/// زر لوحة الأرقام: زاوية ١٨، خط العناوين، خلفية بلون الخلفية. «تم» بلون الأزرار الرئيسية.
 struct KeypadKeyStyle: ButtonStyle {
     enum Kind { case digit, ok, clear }
     var kind: Kind = .digit
@@ -441,8 +623,8 @@ struct KeypadKeyStyle: ButtonStyle {
                     .fill(kind == .ok ? Moj.primary : kind == .clear ? Color.clear : Moj.background))
                 .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .opacity(enabled ? 1 : 0.45)
-                .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .animation(Motion.out(0.3), value: configuration.isPressed)
+                .scaleEffect(configuration.isPressed ? 0.95 : 1)
+                .animation(Motion.spring, value: configuration.isPressed)
         }
     }
 }
@@ -525,7 +707,7 @@ struct DigitKeyCatcher: NSViewRepresentable {
     }
 }
 
-/// نقاط إدخال الرقم السري (١٤ نقطة، تعبئة بلون tealButton).
+/// نقاط إدخال الرقم السري (١٤ نقطة، تعبئة بلون primary).
 struct PinDots: View {
     var count: Int
     var filled: Int
@@ -534,11 +716,11 @@ struct PinDots: View {
         HStack(spacing: 12) {
             ForEach(0..<count, id: \.self) { i in
                 Circle()
-                    .fill(i < filled ? Moj.tealButton : Color.clear)
+                    .fill(i < filled ? Moj.primary : Color.clear)
                     .overlay(Circle().strokeBorder(i < filled ? Color.clear : Moj.outline, lineWidth: 1.5))
                     .frame(width: size, height: size)
                     .scaleEffect(i < filled ? 1.1 : 1)
-                    .animation(Motion.out(0.25), value: filled)
+                    .animation(Motion.spring, value: filled)
             }
         }
         .environment(\.layoutDirection, .leftToRight)

@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var prefs = MojPrefs.shared
 
     var body: some View {
         ZStack {
@@ -10,6 +11,8 @@ struct RootView: View {
             content
             overlays
         }
+        .id(prefs.fontSet)
+        .animation(.easeInOut(duration: 0.3), value: prefs.appearance)
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.locale, Locale(identifier: "ar"))
         .environment(\.mojAmbient, model.ambient)
@@ -46,11 +49,8 @@ struct RootView: View {
 
     @ViewBuilder private var overlays: some View {
         if model.showGuardian && model.state.phase.isLocked {
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.4))
-            }
-            .ignoresSafeArea()
+            Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.55))
+                .ignoresSafeArea()
             .onTapGesture { model.closeGuardian() }
             GuardianView()
                 .padding(30)

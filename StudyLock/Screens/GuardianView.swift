@@ -43,10 +43,11 @@ struct GuardianView: View {
         }
         .padding(28)
         .frame(width: 380)
-        .background(RoundedRectangle(cornerRadius: 34, style: .continuous).fill(Moj.surface))
-        .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).strokeBorder(Moj.line.opacity(0.6), lineWidth: 1))
-        .shadow(color: Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.3)), radius: 30, y: 20)
-        .animation(Motion.out(0.4), value: screen)
+        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Moj.surface)
+            .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+            .shadow(color: .black.opacity(0.14), radius: 16, y: 8))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Moj.line, lineWidth: 1))
+        .animation(Motion.spring, value: screen)
         .onAppear {
             if startWithCode { screen = .code }
             if model.guardianSessionValid { onAuthorized() }
@@ -146,6 +147,7 @@ struct GuardianView: View {
                 tile("الأسئلة المبلّغ عنها (\(AR.n(model.state.reports.count)))") { screen = .reports }
             }
             tile("التحديثات") { screen = .updates }
+            AppearanceSettings().padding(.vertical, 6)
             tile("إلغاء الفترة نهائياً", fill: Moj.dangerBg, color: Moj.danger, stroke: Moj.dangerLine) { screen = .endConfirm1 }
         }
     }
@@ -153,8 +155,8 @@ struct GuardianView: View {
     private var changedPin: some View {
         VStack(spacing: 12) {
             ZStack {
-                Circle().fill(Moj.mint)
-                Image(systemName: "checkmark").font(.system(size: 26, weight: .semibold)).foregroundStyle(Moj.tealDeep)
+                Circle().fill(Moj.tealButton)
+                DrawnCheck(color: .white, lineWidth: 4).frame(width: 30, height: 30)
             }
             .frame(width: 64, height: 64)
             Text("تغيّر الرقم السري").mojDisplay(24, .bold)

@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MojFont.registerBundledFonts()
+        MojPrefs.shared.apply()
         #if DEV_ESCAPE
         SnapshotRunner.resetStateIfNeeded()
         #endif

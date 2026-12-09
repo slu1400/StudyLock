@@ -138,7 +138,7 @@ struct AwayCapsuleView: View {
             .padding(.vertical, lastMinute ? 14 : 8)
             .frame(minHeight: lastMinute ? 76 : 52)
             .background(Capsule().fill(AwayStyle.color(phase)))
-            .shadow(color: .black.opacity(0.4), radius: 18, y: 14)
+            .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
             .animation(reduceMotion ? nil : Motion.out(0.6), value: lastMinute)
             .offset(y: shown || reduceMotion ? 0 : -90)
             .opacity(shown ? 1 : 0)

@@ -61,7 +61,7 @@ struct SetupView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .id(step)
-                .transition(.opacity)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity))
                 footer
             }
             .padding(.horizontal, 32).padding(.vertical, 28)
@@ -91,7 +91,8 @@ struct SetupView: View {
                         Circle().fill(done ? Moj.tealButton : on ? Moj.primary : Color.clear)
                         if !done && !on { Circle().strokeBorder(Moj.outline, lineWidth: 1.5) }
                         if done {
-                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                            Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                                .transition(.scale(scale: 0.2).combined(with: .opacity))
                         } else {
                             Text(AR.n(i + 1)).font(MojFont.text(13.5, .semibold)).foregroundStyle(on ? Moj.onPrimary : Moj.inkSecondary)
                         }
@@ -104,12 +105,12 @@ struct SetupView: View {
                 }
             }
         }
-        .animation(Motion.out(0.4), value: step)
+        .animation(Motion.spring, value: step)
     }
 
     private func heading(_ title: String, _ sub: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).mojDisplay(32, .bold)
+            Text(title).mojDisplay(30, .semibold)
             Text(sub).mojText(14.5, .regular, Moj.muted)
         }
     }
@@ -126,7 +127,7 @@ struct SetupView: View {
             }
             ScrollView {
                 VStack(spacing: 10) {
-                    ForEach(model.catalog?.subjects ?? []) { s in subjectBox(s) }
+                    ForEach(Array((model.catalog?.subjects ?? []).enumerated()), id: \.element.id) { i, s in subjectBox(s).reveal(Motion.stagger(i, base: 0.1)) }
                 }
             }
             .scrollIndicators(.automatic)
@@ -149,7 +150,10 @@ struct SetupView: View {
                 } label: {
                     HStack(spacing: 12) {
                         CheckBox(state: state, size: 24, radius: 7)
-                        Text(s.name + (s.hasTests ? "" : "، بدون اختبارات")).mojDisplay(19, .bold)
+                        SubjectIcon(subjectId: s.id, size: 34, filled: state != .off)
+                            .animation(Motion.spring, value: state)
+                        Text(s.name).mojDisplay(19, .semibold, SubjectStyle.tint(s.id).text)
+                        if !s.hasTests { Chip(text: "بدون اختبارات", tint: SubjectStyle.tint(s.id)) }
                     }
                     .contentShape(Rectangle())
                 }
@@ -165,7 +169,7 @@ struct SetupView: View {
                 }
                 .buttonStyle(.plain)
                 .font(MojFont.text(13.5))
-                .foregroundStyle(Moj.tealText)
+                .foregroundStyle(SubjectStyle.tint(s.id).text)
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .contentShape(Rectangle())
             }
@@ -180,7 +184,8 @@ struct SetupView: View {
                             } label: {
                                 HStack(spacing: 8) {
                                     CheckBox(state: on ? .on : .off, size: 20, radius: 6)
-                                    Text(l.title + (l.completed == true ? " ✓" : "")).mojText(14, .regular, l.completed == true ? Moj.muted : Moj.ink).lineLimit(1)
+                                    Text(l.title).mojText(14, .regular, l.completed == true ? Moj.muted : Moj.ink).lineLimit(1)
+                                    if l.completed == true { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Moj.muted) }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -190,11 +195,14 @@ struct SetupView: View {
                     }
                 }
                 .padding(.leading, 36)
-                .transition(.opacity)
+                .transition(.opacity.combined(with: .offset(y: -6)))
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.surfaceSoft))
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(state == .off ? Moj.surfaceSoft : SubjectStyle.tint(s.id).soft.opacity(0.55)))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Moj.line, lineWidth: 1))
+        .environment(\.mojTint, SubjectStyle.tint(s.id))
+        .animation(Motion.spring, value: state)
     }
 
     // MARK: ٢. الموعد
@@ -534,7 +542,7 @@ struct SetupView: View {
     }
 }
 
-/// زر «التالي» في الإعداد: El Messiri ١٨، ويصير رمادي إذا معطّل.
+/// زر «التالي» في الإعداد: خط العناوين ١٨، ويصير رمادي إذا معطّل.
 private struct SetupNextStyle: ButtonStyle {
     var final = false
     func makeBody(configuration: Configuration) -> some View { NextBody(configuration: configuration, final: final) }
@@ -550,7 +558,7 @@ private struct SetupNextStyle: ButtonStyle {
                 .background(Capsule().fill(!enabled ? Moj.track : final ? Moj.tealButton : Moj.primary))
                 .contentShape(Capsule())
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .animation(Motion.out(0.3), value: configuration.isPressed)
+                .animation(Motion.spring, value: configuration.isPressed)
         }
     }
 }
@@ -562,10 +570,11 @@ struct CheckBox: View {
     var state: CheckState
     var size: CGFloat = 24
     var radius: CGFloat = 7
+    @Environment(\.mojTint) private var tint
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(state == .off ? Color.clear : Moj.tealButton)
+                .fill(state == .off ? Color.clear : tint.solid)
             if state == .off {
                 RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Moj.outline, lineWidth: 1.5)
             }
@@ -573,8 +582,10 @@ struct CheckBox: View {
                 .font(.system(size: size * 0.48, weight: .bold))
                 .foregroundStyle(.white)
                 .opacity(state == .off ? 0 : 1)
+                .scaleEffect(state == .off ? 0.4 : 1)
         }
         .frame(width: size, height: size)
+        .animation(Motion.spring, value: state)
     }
 }
 

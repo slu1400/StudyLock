@@ -10,7 +10,7 @@ struct GuardInstallView: View {
         VStack(spacing: 26) {
             MojLogo(size: 84).reveal()
             VStack(spacing: 12) {
-                Text("خطوة وحدة قبل البداية").mojDisplay(44, .bold).multilineTextAlignment(.center)
+                Text("خطوة وحدة قبل البداية").mojDisplay(36, .semibold).multilineTextAlignment(.center)
                 Text("موج يحتاج يثبّت «الحارس»، وهو اللي يمنع إغلاق التطبيق ويحفظ الوقت والرقم السري. بيطلب منك كلمة سر الماك مرة وحدة.")
                     .mojText(17, .regular, Moj.inkSecondary)
                     .multilineTextAlignment(.center)

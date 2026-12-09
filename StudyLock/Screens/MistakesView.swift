@@ -16,7 +16,6 @@ struct MistakesView: View {
             HStack(alignment: .bottom, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 12) {
-                        Text("أخطائي").mojDisplay(40, .bold)
                         if total > 0 {
                             Text(countText(total)).mojText(13, .regular, Moj.mistakeText)
                                 .padding(.horizontal, 12).padding(.vertical, 5)
@@ -28,7 +27,7 @@ struct MistakesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if total > 0 {
                     HStack(spacing: 8) {
-                        Button("اختبرني فيها كلها") { model.beginReview(all: true) }.buttonStyle(CardPillStyle())
+                        Button("اختبرني فيها كلها") { model.beginReview(all: true) }.buttonStyle(.moj(.outline, size: 15, height: 46))
                         Button("اختبرني في اللي حان وقتها (\(AR.n(model.dueCount)))") { model.beginReview(all: false) }
                             .buttonStyle(CTAStyle())
                             .disabled(model.dueCount == 0)
@@ -40,11 +39,11 @@ struct MistakesView: View {
             if total == 0 {
                 VStack(spacing: 10) {
                     ZStack {
-                        Circle().fill(Moj.mint)
-                        Image(systemName: "checkmark").font(.system(size: 28, weight: .semibold)).foregroundStyle(Moj.tealDeep)
+                        Circle().fill(Moj.tealButton)
+                        DrawnCheck(color: .white, lineWidth: 5, delay: 0.3).frame(width: 36, height: 36)
                     }
                     .frame(width: 72, height: 72)
-                    Text("ما عندك أخطاء").mojDisplay(26, .bold)
+                    Text("ما عندك أخطاء").mojDisplay(26, .semibold)
                     Text("كل سؤال تغلط فيه بيرجع لك هنا لين تثبّته").mojText(15, .regular, Moj.muted)
                 }
                 .padding(40)
@@ -53,13 +52,13 @@ struct MistakesView: View {
                 .reveal(0.06)
             } else {
                 HStack(spacing: 8) {
-                    filterChip("الكل", "all")
-                    ForEach(subjects) { s in filterChip(s.name, s.id) }
+                    filterChip("الكل", "all", tint: nil)
+                    ForEach(subjects) { s in filterChip(s.name, s.id, tint: SubjectStyle.tint(s.id)) }
                 }
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14, alignment: .top)], spacing: 14) {
                         ForEach(Array(all.enumerated()), id: \.element.id) { i, m in
-                            MistakeCard(mistake: m).reveal(0.05 * Double(min(i, 8)))
+                            MistakeCard(mistake: m).reveal(Motion.stagger(i, base: 0.04)).hoverLift()
                         }
                     }
                     .padding(2)
@@ -70,16 +69,20 @@ struct MistakesView: View {
         .onChange(of: filter) { _, _ in model.markTransition() }
     }
 
-    private func filterChip(_ title: String, _ value: String) -> some View {
+    private func filterChip(_ title: String, _ value: String, tint: MojTint?) -> some View {
         let on = filter == value
-        return Button { withAnimation(Motion.out(0.4)) { filter = value } } label: {
-            Text(title).font(MojFont.text(14))
-                .foregroundStyle(on ? Moj.onPrimary : Moj.muted)
-                .padding(.horizontal, 16).frame(height: 38)
-                .background(Capsule().fill(on ? Moj.primary : Moj.surface))
-                .contentShape(Capsule())
+        return Button { withAnimation(Motion.spring) { filter = value } } label: {
+            HStack(spacing: 6) {
+                if let tint { Circle().fill(on ? Color.white : tint.solid).frame(width: 8, height: 8) }
+                Text(title).font(MojFont.text(14, on ? .medium : .regular))
+            }
+            .foregroundStyle(on ? (tint == nil ? Moj.onPrimary : .white) : Moj.inkSecondary)
+            .padding(.horizontal, 16).frame(height: 38)
+            .background(Capsule().fill(on ? (tint?.solid ?? Moj.primary) : Moj.surface))
+            .overlay(Capsule().strokeBorder(on ? Color.clear : Moj.line, lineWidth: 1))
+            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale(scale: 0.96))
     }
 
     private func countText(_ n: Int) -> String {
@@ -108,9 +111,13 @@ struct MistakeCard: View {
         let entry = model.core?.correctAnswer(forKey: mistake.questionKey)
         let due = mistake.nextReview <= model.now
         let times = mistake.wrongCount
+        let tint = SubjectStyle.tint(ref?.subject.id)
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("\(ref?.subject.name ?? "")، \(ref?.lesson.title ?? "")").mojText(13, .regular, Moj.muted).lineLimit(1)
+            HStack(spacing: 8) {
+                Text(ref?.subject.name ?? "").font(MojFont.text(13, .medium)).foregroundStyle(tint.text)
+                    .padding(.horizontal, 10).padding(.vertical, 3)
+                    .background(Capsule().fill(tint.soft))
+                Text(ref?.lesson.title ?? "").mojText(13, .regular, Moj.muted).lineLimit(1)
                 Spacer()
                 Text(due ? "حان وقته" : nextText(mistake.nextReview))
                     .mojText(13, .regular, due ? Moj.mistakeText : Moj.muted)
@@ -119,8 +126,8 @@ struct MistakeCard: View {
             }
             Text(q?.text ?? "سؤال محذوف").mojText(15.5).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("إجابتك: \(text(mistake.lastAnswer, q))").mojText(14, .regular, Moj.mistakeText)
-                Text("الصح: \(text(entry?.answer, q))").mojText(14, .regular, Moj.tealText)
+                Label("إجابتك: \(text(mistake.lastAnswer, q))", systemImage: "xmark").mojText(14, .regular, Moj.error.text)
+                Label("الصح: \(text(entry?.answer, q))", systemImage: "checkmark").mojText(14, .regular, Moj.success.text)
             }
             if let e = entry?.explanation, !e.isEmpty {
                 Text(e + (q?.page.map { "، صفحة \(AR.n($0))" } ?? ""))
@@ -136,14 +143,14 @@ struct MistakeCard: View {
                 HStack(spacing: 6) {
                     HStack(spacing: 3) {
                         ForEach(0..<3, id: \.self) { j in
-                            Circle().fill(j < times ? Moj.mistakeDot : Moj.track).frame(width: 8, height: 8)
+                            Circle().fill(j < times ? tint.solid : Moj.track).frame(width: 8, height: 8)
                         }
                     }
                     Text("غلطت فيه " + (times == 1 ? "مرة" : times == 2 ? "مرتين" : "\(AR.n(times)) مرات")).mojText(13, .regular, Moj.muted)
                 }
                 Spacer()
                 Button { model.reportingQuestion = mistake.questionKey } label: {
-                    Text("بلّغ عن السؤال").font(MojFont.text(13)).underline().foregroundStyle(Moj.muted)
+                    Label("بلّغ عن السؤال", systemImage: "flag").font(MojFont.text(13)).foregroundStyle(Moj.muted)
                         .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

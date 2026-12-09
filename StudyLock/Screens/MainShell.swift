@@ -1,134 +1,320 @@
 import SwiftUI
 
-/// الهيكل الرئيسي: الشريط العلوي، وتحته المحتوى.
+/// الهيكل الرئيسي (DESIGN-SPEC ١٤): شريط جانبي يمين للمواد، شريط أدوات فوق المحتوى، والمحتوى.
 struct MainShell: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(spacing: 0) {
-            TopBar()
-            Group {
-                switch model.tab {
-                case .subject(let id):
-                    if let s = model.catalog?.subject(id: id) { SubjectView(subject: s).id(id) }
-                case .progress: ProgressScreen()
-                case .mistakes: MistakesView()
+        GeometryReader { geo in
+            let w = geo.size.width
+            let compact = w < 900 || model.reading
+            let narrow = w < 700
+            HStack(spacing: 0) {
+                AppSidebar(compact: compact)
+                    .frame(width: compact ? 72 : 220)
+                Rectangle().fill(Moj.line).frame(width: 1)
+                VStack(spacing: 0) {
+                    Toolbar(narrow: narrow)
+                    Group {
+                        switch model.tab {
+                        case .subject(let id):
+                            if let s = model.catalog?.subject(id: id) {
+                                SubjectView(subject: s, narrow: narrow)
+                                    .id(id)
+                                    .transition(.opacity.combined(with: .offset(y: 10)))
+                            }
+                        case .progress:
+                            ProgressScreen().padding(.horizontal, 24).padding(.bottom, 24)
+                                .transition(.opacity.combined(with: .offset(y: 10)))
+                        case .mistakes:
+                            MistakesView().padding(.horizontal, 24).padding(.bottom, 24)
+                                .transition(.opacity.combined(with: .offset(y: 10)))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .animation(Motion.out(0.5), value: compact)
+        }
+        .environment(\.mojTint, currentTint)
+    }
+
+    private var currentTint: MojTint {
+        if case .subject(let id) = model.tab { return SubjectStyle.tint(id) }
+        return .brand
+    }
+}
+
+// MARK: - الشريط الجانبي
+
+private let inkTint = MojTint(solid: 0x0B2E33, soft: (0xE3ECEB, 0x1C3A3D), text: (0x0B2E33, 0xE6F2F0))
+
+struct AppSidebar: View {
+    @Environment(AppModel.self) private var model
+    var compact: Bool
+    @Namespace private var ns
+    @State private var showSettings = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // الشعار
+            HStack(spacing: 10) {
+                MojLogo(size: 32)
+                if !compact {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("موج").mojDisplay(20, .bold)
+                        Text("باقي \(AR.daysWord(model.daysLeft))").mojText(13, .regular, Moj.muted).lineLimit(1)
+                    }
+                    .transition(.opacity)
                 }
             }
-            .frame(maxWidth: 1440, maxHeight: .infinity)
-            .padding(.horizontal, 26)
-            .padding(.bottom, 40)
+            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+            .padding(.horizontal, compact ? 0 : 6)
+            .padding(.top, 18).padding(.bottom, 18)
+            .help("باقي \(AR.daysWord(model.daysLeft))")
+
+            if !compact {
+                Text("المواد").mojText(13, .medium, Moj.muted).padding(.horizontal, 10).padding(.bottom, 2)
+            }
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(Array(model.selectedSubjects.enumerated()), id: \.element.id) { i, s in
+                        subjectRow(s).reveal(Motion.stagger(i, base: 0.05))
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            .frame(maxHeight: CGFloat(model.selectedSubjects.count) * 56 + 4)
+
+            Rectangle().fill(Moj.line).frame(height: 1).padding(.vertical, 10).padding(.horizontal, 8)
+
+            navRow(icon: "chart.bar.xaxis", title: "تقدمي", tab: .progress, badge: nil)
+            navRow(icon: "arrow.triangle.2.circlepath", title: "أخطائي", tab: .mistakes,
+                   badge: model.state.mistakes.isEmpty ? nil : (model.state.mistakes.count, model.dueCount > 0))
+
+            Spacer(minLength: 12)
+
+            StatusCluster(vertical: compact)
+                .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+            HStack {
+                IconButton(icon: "gearshape", label: "المظهر والخط", on: showSettings, size: 36) { showSettings.toggle() }
+                    .popover(isPresented: $showSettings, arrowEdge: .trailing) {
+                        AppearanceSettings().padding(18).frame(width: 300)
+                            .environment(\.layoutDirection, .rightToLeft)
+                    }
+                if !compact { Spacer() }
+            }
+            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+            .padding(.bottom, 14)
+        }
+        .padding(.horizontal, compact ? 8 : 12)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Moj.surface.opacity(0.7))
+    }
+
+    private func isOn(_ tab: AppModel.Tab) -> Bool { model.tab == tab }
+
+    private func rowBackground(_ on: Bool, tint: MojTint) -> some View {
+        ZStack {
+            if on {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tint.soft)
+                    .matchedGeometryEffect(id: "sel", in: ns)
+            }
+        }
+    }
+
+    private func subjectRow(_ s: Subject) -> some View {
+        let on = isOn(.subject(s.id))
+        let t = SubjectStyle.tint(s.id)
+        let f = model.subjectFraction(s)
+        return Button { model.select(tab: .subject(s.id)) } label: {
+            HStack(spacing: 10) {
+                SubjectIcon(subjectId: s.id, size: compact ? 36 : 32, filled: on)
+                if !compact {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(s.name).font(MojFont.text(15, on ? .semibold : .regular))
+                            .foregroundStyle(on ? t.text : Moj.ink).lineLimit(1)
+                        if !s.hasTests { Text("بدون اختبارات").mojText(13, .regular, Moj.muted).lineLimit(1) }
+                    }
+                    Spacer(minLength: 4)
+                    ProgressRing(fraction: f, tint: t)
+                }
+            }
+            .padding(.horizontal, compact ? 0 : 8).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+            .background(rowBackground(on, tint: t))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarRowStyle())
+        .help(s.name)
+        .accessibilityLabel("\(s.name)، \(AR.percent(f * 100))")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func navRow(icon: String, title: String, tab: AppModel.Tab, badge: (Int, Bool)?) -> some View {
+        let on = isOn(tab)
+        return Button { model.select(tab: tab) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 15, weight: on ? .semibold : .regular))
+                    .foregroundStyle(on ? Moj.onPrimary : Moj.inkSecondary)
+                    .frame(width: compact ? 36 : 32, height: compact ? 36 : 32)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Moj.primary : Moj.surfaceSoft))
+                    .overlay(alignment: .topTrailing) {
+                        if compact, let badge, badge.1 {
+                            Circle().fill(Moj.error.solid).frame(width: 9, height: 9).offset(x: 2, y: -2)
+                        }
+                    }
+                if !compact {
+                    Text(title).font(MojFont.text(15, on ? .semibold : .regular)).foregroundStyle(Moj.ink)
+                    Spacer(minLength: 4)
+                    if let badge {
+                        Text(AR.n(badge.0)).font(MojFont.text(13, .medium))
+                            .foregroundStyle(badge.1 ? Color.white : Moj.error.text)
+                            .padding(.horizontal, 8).frame(minWidth: 24, minHeight: 22)
+                            .background(Capsule().fill(badge.1 ? Moj.error.solid : Moj.error.soft))
+                            .contentTransition(.numericText())
+                    }
+                }
+            }
+            .padding(.horizontal, compact ? 0 : 8).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+            .background(rowBackground(on, tint: inkTint))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarRowStyle())
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// صف الشريط الجانبي: تظليل خفيف عند المرور وضغط بنابض.
+struct SidebarRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { RowBody(configuration: configuration) }
+    private struct RowBody: View {
+        let configuration: Configuration
+        @State private var hover = false
+        var body: some View {
+            configuration.label
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(hover ? Moj.surfaceSoft : Color.clear))
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(Motion.spring, value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.15), value: hover)
+                .onHover { hover = $0 }
         }
     }
 }
 
-struct TopBar: View {
-    @Environment(AppModel.self) private var model
-    @Namespace private var tabNS
-    @State private var showMore = false
-
-    private let maxVisibleSubjects = 4
+/// إعداد المظهر (فاتح / داكن / حسب النظام) وتجربة الخطوط.
+struct AppearanceSettings: View {
+    @State private var prefs = MojPrefs.shared
 
     var body: some View {
-        HStack(spacing: 16) {
-            // يمين: الشعار
-            HStack(spacing: 12) {
-                MojLogo(size: 40)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("موج").mojDisplay(24, .bold)
-                    Text("فترة الاختبارات، باقي \(AR.daysWord(model.daysLeft))").mojText(13, .regular, Moj.muted)
-                }
-                .fixedSize()
+        VStack(alignment: .leading, spacing: 10) {
+            Label("المظهر", systemImage: "circle.lefthalf.filled").mojText(13, .medium, Moj.muted)
+            Segmented(options: [(MojPrefs.Appearance.light, "فاتح"), (.dark, "داكن"), (.system, "حسب النظام")],
+                      selection: Binding(get: { prefs.appearance }, set: { prefs.setAppearance($0) }))
+            Label("خط العناوين", systemImage: "textformat").mojText(13, .medium, Moj.muted).padding(.top, 6)
+            Segmented(options: [(MojPrefs.FontSet.a, "مستدير"), (.b, "مستدير أكثر"), (.c, "بسيط")],
+                      selection: Binding(get: { prefs.fontSet }, set: { prefs.setFontSet($0) }))
+            Text("السرعة والتسارع ١٢٣").font(MojFont.display(22, .semibold)).foregroundStyle(Moj.ink)
+                .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - شريط الأدوات
+
+struct Toolbar: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.mojTint) private var tint
+    var narrow = false
+    @State private var showLessons = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            title.frame(maxWidth: .infinity, alignment: .leading)
+            if isSubject {
+                Segmented(options: [(AppModel.StudyMode.pdf, "المنهج"), (.web, "الشروحات")],
+                          selection: Binding(get: { model.mode }, set: { model.mode = $0 }), useTint: true)
+                    .fixedSize()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            tabs.layoutPriority(1)
-            // يسار: العداد والأكل والقفل والحالة
             HStack(spacing: 8) {
-                BreakCapsule()
-                MealButton()
-                Button { model.showGuardian = true; model.onWindowModeChange?() } label: {
-                    Image(systemName: "lock").font(.system(size: 17, weight: .regular)).foregroundStyle(Moj.muted)
-                        .frame(width: 44, height: 44)
-                        .mojCard(radius: 22)
-                        .contentShape(Circle())
+                IconButton(icon: "lock", label: "لوحة الشخص الثاني") {
+                    model.showGuardian = true; model.onWindowModeChange?()
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("لوحة الشخص الثاني")
-                StatusCluster()
+                if isSubject {
+                    Rectangle().fill(Moj.line).frame(width: 1, height: 24)
+                    IconButton(icon: "plus.forwardslash.minus", label: "الحاسبة", on: model.calcOpen) {
+                        model.calcOpen.toggle(); model.markTransition()
+                    }
+                    IconButton(icon: "pencil.tip", label: "المسودة", on: model.notesOpen) {
+                        model.notesOpen.toggle(); model.markTransition()
+                    }
+                    IconButton(icon: model.reading ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                               label: model.reading ? "إنهاء وضع القراءة" : "وضع القراءة", on: model.reading) {
+                        withAnimation(Motion.out(0.5)) { model.reading.toggle() }
+                        model.markTransition()
+                    }
+                    Rectangle().fill(Moj.line).frame(width: 1, height: 24)
+                }
+                MealButton()
+                BreakCapsule()
             }
             .fixedSize()
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 26)
-        .padding(.vertical, 16)
-        .fixedSize(horizontal: false, vertical: true)
-        .reveal()
+        .padding(.horizontal, 24)
+        .frame(height: 72)
     }
 
-    private var tabs: some View {
-        let subjects = model.selectedSubjects
-        let visible = Array(subjects.prefix(subjects.count > maxVisibleSubjects + 1 ? maxVisibleSubjects : subjects.count))
-        let extra = Array(subjects.dropFirst(visible.count))
-        let extraSelected = extra.first { model.tab == .subject($0.id) }
-        return HStack(spacing: 2) {
-            ForEach(visible) { s in tabButton(s.name, .subject(s.id)) }
-            if !extra.isEmpty {
-                Button { showMore.toggle() } label: {
-                    tabLabel((extraSelected?.name ?? "المزيد") + " ▾", selected: extraSelected != nil)
+    private var isSubject: Bool { if case .subject = model.tab { return true }; return false }
+
+    @ViewBuilder private var title: some View {
+        switch model.tab {
+        case .subject(let id):
+            if let s = model.catalog?.subject(id: id) {
+                let ref = model.currentLessonKey(subject: s).flatMap { model.catalog?.lesson(key: $0) }
+                Button { if narrow { showLessons.toggle() } } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(s.name).foregroundStyle(tint.text)
+                            if let ref { Text("/").foregroundStyle(Moj.faint); Text(ref.unit.title).foregroundStyle(Moj.muted) }
+                            if narrow { Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Moj.muted) }
+                        }
+                        .font(MojFont.text(13))
+                        .lineLimit(1)
+                        Text(ref?.lesson.title ?? s.name).font(MojFont.display(21, .semibold)).foregroundStyle(Moj.ink)
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .contentTransition(.opacity)
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .popover(isPresented: $showMore, arrowEdge: .bottom) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(extra) { s in
-                            Button {
-                                showMore = false
-                                model.select(tab: .subject(s.id))
-                            } label: {
-                                Text(s.name + (s.hasTests ? "" : "، بدون اختبارات")).mojText(14)
-                                    .padding(.horizontal, 14).padding(.vertical, 11)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(10)
-                    .frame(width: 220)
-                    .environment(\.layoutDirection, .rightToLeft)
+                .allowsHitTesting(narrow)
+                .popover(isPresented: $showLessons, arrowEdge: .bottom) {
+                    LessonSidebar(subject: s, currentKey: model.currentLessonKey(subject: s))
+                        .frame(width: 300, height: 520)
+                        .environment(\.layoutDirection, .rightToLeft)
+                        .environment(\.mojTint, SubjectStyle.tint(s.id))
                 }
+                .id("title-" + (ref?.key ?? id))
+                .transition(.opacity.combined(with: .offset(y: 6)))
             }
-            tabButton("تقدمي", .progress)
-            tabButton("أخطائي", .mistakes)
+        case .progress:
+            Text("تقدمي").font(MojFont.display(24, .semibold))
+        case .mistakes:
+            Text("أخطائي").font(MojFont.display(24, .semibold))
         }
-        .padding(5)
-        .mojCard(radius: 999)
-        .fixedSize()
-    }
-
-    private func tabLabel(_ title: String, selected: Bool) -> some View {
-        Text(title)
-            .font(MojFont.text(14, selected ? .medium : .regular))
-            .foregroundStyle(selected ? Moj.onPrimary : Moj.muted)
-            .lineLimit(1)
-            .padding(.horizontal, 16)
-            .frame(minWidth: 88, minHeight: 40)
-            .background {
-                if selected { Capsule().fill(Moj.primary).matchedGeometryEffect(id: "tab", in: tabNS) }
-            }
-            .contentShape(Capsule())
-    }
-
-    private func tabButton(_ title: String, _ tab: AppModel.Tab) -> some View {
-        let selected = model.tab == tab
-        return Button { model.select(tab: tab) } label: { tabLabel(title, selected: selected) }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-/// «البريك بعد ٢٤:١٠» مع المد.
+/// «البريك بعد ٢٤:١٠» مع المد (يمتلئ من اليمين في RTL).
 struct BreakCapsule: View {
     @Environment(AppModel.self) private var model
+    @State private var beat = false
 
     var body: some View {
         let core = model.core
@@ -137,27 +323,39 @@ struct BreakCapsule: View {
         let idle = core?.isIdleForBreak ?? false
         let testing = model.state.phase == .testing && (model.state.breakDue || remaining <= 0)
         let fraction = idle ? 0 : max(0, min(1, 1 - remaining / max(1, total)))
+        let lastMinute = !idle && !testing && remaining > 0 && remaining <= 60
         let (title, value): (String, String) = {
             if testing { return ("البريك", "بعد التسليم") }
             if idle { return ("العداد متوقف", "ما فيه نشاط") }
             return (model.core?.nextBreakIsLong == true ? "البريك الطويل بعد" : "البريك بعد", AR.clock(remaining))
         }()
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).mojText(13, .regular, Moj.muted).lineLimit(1)
-            Text(value).font(MojFont.display(18, .bold)).monospacedDigit().foregroundStyle(Moj.ink).lineLimit(1)
+        HStack(spacing: 10) {
+            Image(systemName: "cup.and.saucer").font(.system(size: 15, weight: .regular)).foregroundStyle(Moj.tealText)
+            VStack(alignment: .leading, spacing: -2) {
+                Text(title).mojText(13, .regular, Moj.muted).lineLimit(1)
+                Text(value).font(MojFont.display(20, .semibold)).monospacedDigit().foregroundStyle(Moj.ink).lineLimit(1)
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(.easeOut(duration: 0.3), value: value)
+            }
         }
-        .padding(.horizontal, 16).padding(.vertical, 7)
-        .frame(minWidth: 104, alignment: .leading)
-        .background(alignment: .leading) {
+        .padding(.horizontal, 16).padding(.vertical, 6)
+        .frame(minWidth: 132, minHeight: 48, alignment: .leading)
+        .background {
             GeometryReader { g in
                 Rectangle().fill(Moj.tide)
                     .frame(width: g.size.width * fraction)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .animation(.linear(duration: 1), value: fraction)
             }
-            .environment(\.layoutDirection, .leftToRight)
         }
         .clipShape(Capsule())
         .mojCard(radius: 999)
+        .scaleEffect(lastMinute ? (beat ? 1.06 : 1.03) : 1)
+        .animation(Motion.out(0.6), value: lastMinute)
+        .animation(.easeInOut(duration: 0.5), value: beat)
+        .onChange(of: model.tickCount) { _, n in
+            if lastMinute && n % 5 == 0 { beat = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { beat = false } }
+        }
         .fixedSize()
         .accessibilityElement(children: .combine)
     }
@@ -166,6 +364,7 @@ struct BreakCapsule: View {
 /// زر «وقت الأكل» مع نقاط المرات الباقية.
 struct MealButton: View {
     @Environment(AppModel.self) private var model
+    @State private var hover = false
 
     var body: some View {
         let a = model.mealAvailability
@@ -180,25 +379,29 @@ struct MealButton: View {
         }()
         Button { model.mealConfirm = true } label: {
             HStack(spacing: 8) {
-                Text("وقت الأكل").font(MojFont.text(14))
+                Image(systemName: "fork.knife").font(.system(size: 15, weight: .regular))
+                Text("الأكل").font(MojFont.text(14, .medium))
                 HStack(spacing: 4) {
                     ForEach(0..<model.settings.mealsPerDay, id: \.self) { i in
-                        Circle().fill(i < remaining ? Moj.amber : Color.clear)
-                            .overlay(Circle().strokeBorder(Moj.amber, lineWidth: 1.5))
+                        Circle().fill(i < remaining ? Moj.warning.solid : Color.clear)
+                            .overlay(Circle().strokeBorder(Moj.warning.solid, lineWidth: 1.5))
                             .frame(width: 7, height: 7)
                     }
                     if let note { Text(note).font(MojFont.text(13)) }
                 }
             }
-            .foregroundStyle(Moj.sandText)
-            .padding(.horizontal, 16).frame(height: 44)
-            .background(Capsule().fill(Moj.sand))
+            .foregroundStyle(Moj.warning.text)
+            .padding(.horizontal, 14).frame(height: 44)
+            .background(Capsule().fill(Moj.warning.soft))
+            .overlay(Capsule().strokeBorder(Moj.warning.solid.opacity(hover && enabled ? 0.5 : 0), lineWidth: 1))
             .contentShape(Capsule())
             .opacity(enabled ? 1 : 0.6)
             .fixedSize()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale(scale: 0.96))
         .disabled(!enabled)
+        .onHover { hover = $0 }
+        .animation(.easeOut(duration: 0.15), value: hover)
         .accessibilityLabel("وقت الأكل، باقي \(AR.n(remaining))")
     }
 }

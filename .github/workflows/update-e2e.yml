@@ -1,8 +1,6 @@
 name: Auto-update e2e
 on:
   workflow_dispatch:
-  push:
-    branches: [auto-update]
 permissions:
   contents: write
 jobs:

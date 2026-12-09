@@ -1,9 +1,33 @@
 import SwiftUI
 import CoreImage.CIFilterBuiltins
 
-/// الإعداد بخمس خطوات: ثلاث للطالب، واثنتين للشخص الثاني.
+/// الإعداد بخمس خطوات (مثل النموذج): ثلاث للطالب، واثنتين للشخص الثاني.
 struct SetupView: View {
     @Environment(AppModel.self) private var model
+    @State private var deadlineDay = Calendar.current.startOfDay(for: Date().addingTimeInterval(14 * 86400))
+    @State private var shownMonth = Calendar.current.startOfDay(for: Date().addingTimeInterval(14 * 86400))
+    @State private var startNow = true
+    @State private var startDate = Date().addingTimeInterval(3600)
+    @State private var openSubjects: Set<String> = []
+    @State private var confirmStart = false
+
+    // الرقم السري
+    @State private var pin = ""
+    @State private var pinFirst: String?
+    @State private var pinMessage: String?
+    @State private var pinIsError = false
+    @State private var pinOrder: [Int] = Array(0...9).shuffled()
+    @State private var pinShake: CGFloat = 0
+
+    // كود الطوارئ
+    @State private var secret: (secret: String, url: String)?
+    @State private var secretError: String?
+    @State private var code = ""
+    @State private var codeOK = false
+    @State private var codeError = false
+
+    private let titles = ["الدروس", "الموعد", "المراجعة", "الرقم السري", "كود الطوارئ"]
+
     private var step: Int {
         get { model.setupStep }
         nonmutating set { model.setupStep = newValue }
@@ -12,45 +36,42 @@ struct SetupView: View {
         get { model.setupSelected }
         nonmutating set { model.setupSelected = newValue }
     }
-    @State private var deadline = Calendar.current.date(byAdding: .day, value: 14, to: Date())!
-    @State private var startNow = true
-    @State private var startDate = Date().addingTimeInterval(3600)
-    @State private var pinFirst: String?
-    @State private var pinError: String?
-    @State private var secret: (secret: String, url: String)?
-    @State private var code = ""
-    @State private var codeOK = false
-    @State private var codeError = false
-    @State private var confirmStart = false
-
-    private let titles = ["الدروس", "الموعد", "المراجعة", "الرقم السري", "كود الطوارئ"]
+    private var forGuardian: Bool { step >= 3 }
 
     var body: some View {
-        VStack(spacing: 24) {
-            HStack(spacing: 14) {
-                MojLogo(size: 44)
-                Text("إعداد فترة الاختبارات").mojDisplay(34, .bold)
-                Spacer()
-                stepDots
+        VStack(spacing: 18) {
+            VStack(spacing: 12) {
+                stepper
+                Text(forGuardian ? "هذي الخطوة للشخص الثاني" : "هذي الخطوة للطالب")
+                    .mojText(13.5, .regular, forGuardian ? Moj.sandText : Moj.tealDeep)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Capsule().fill(forGuardian ? Moj.sand : Moj.mint))
             }
             .reveal()
-            Group {
-                switch step {
-                case 0: lessonsStep
-                case 1: dateStep
-                case 2: reviewStep
-                case 3: pinStep
-                default: codeStep
+
+            VStack(alignment: .leading, spacing: 18) {
+                Group {
+                    switch step {
+                    case 0: lessonsStep
+                    case 1: dateStep
+                    case 2: reviewStep
+                    case 3: pinStep
+                    default: codeStep
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .id(step)
+                .transition(.opacity)
+                footer
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .id(step)
-            .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity), removal: .opacity))
-            footer
+            .padding(.horizontal, 32).padding(.vertical, 28)
+            .frame(maxWidth: 820, maxHeight: .infinity)
+            .mojCard()
+            .reveal(0.1)
         }
-        .padding(36)
-        .frame(maxWidth: 1100)
-        .animation(Motion.out(0.5), value: step)
+        .padding(.horizontal, 30).padding(.vertical, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(Motion.out(0.4), value: step)
         .overlay {
             if confirmStart {
                 ConfirmCard(title: "ابدأ الفترة؟", message: "من هنا القفل شغال لين تخلص الدروس أو يوصل موعد النهاية أو يلغيه الشخص الثاني.",
@@ -59,192 +80,396 @@ struct SetupView: View {
         }
     }
 
-    private var stepDots: some View {
-        HStack(spacing: 8) {
+    // MARK: الخطوات فوق
+
+    private var stepper: some View {
+        HStack(spacing: 10) {
             ForEach(titles.indices, id: \.self) { i in
-                HStack(spacing: 6) {
-                    Circle().fill(i <= step ? Moj.ink : Color.clear)
-                        .overlay(Circle().strokeBorder(i <= step ? Moj.ink : Moj.outline, lineWidth: 1.5))
-                        .frame(width: 10, height: 10)
-                    if i == step { Text(titles[i]).mojText(14, .semibold) }
+                let done = i < step, on = i == step
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().fill(done ? Moj.tealButton : on ? Moj.primary : Color.clear)
+                        if !done && !on { Circle().strokeBorder(Moj.outline, lineWidth: 1.5) }
+                        if done {
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                        } else {
+                            Text(AR.n(i + 1)).font(MojFont.text(13.5, .semibold)).foregroundStyle(on ? Moj.onPrimary : Moj.inkSecondary)
+                        }
+                    }
+                    .frame(width: 30, height: 30)
+                    Text(titles[i]).font(MojFont.text(14, on ? .medium : .regular)).foregroundStyle(on ? Moj.ink : Moj.muted)
+                    if i < titles.count - 1 {
+                        Capsule().fill(done ? Moj.tealButton : Moj.track).frame(width: 28, height: 2)
+                    }
                 }
             }
-            Text(step < 3 ? "الطالب" : "الشخص الثاني").mojText(13, .medium, Moj.tealDeep)
-                .padding(.horizontal, 10).padding(.vertical, 4).background(Capsule().fill(Moj.mint))
+        }
+        .animation(Motion.out(0.4), value: step)
+    }
+
+    private func heading(_ title: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).mojDisplay(32, .bold)
+            Text(sub).mojText(14.5, .regular, Moj.muted)
         }
     }
 
     // MARK: ١. الدروس
 
     private var lessonsStep: some View {
-        let catalog = model.catalog
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("اختر المواد والدروس اللي بتذاكرها في هذي الفترة").mojText(18, .medium, Moj.inkSecondary)
-                Spacer()
-                Button(allSelected ? "إلغاء الكل" : "اختر الكل") {
-                    selected = allSelected ? [] : Set(catalog?.allLessons.map(\.key) ?? [])
-                }.buttonStyle(.mojSoft)
+        let all = model.catalog?.allLessons.map(\.key) ?? []
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .bottom) {
+                heading("وش بتذاكر في الفترة؟", "اختر المواد والدروس. اللي ما تختاره ما يدخل في شرط فك القفل")
+                Spacer(minLength: 12)
+                Text("\(AR.n(selected.count)) من \(AR.n(all.count)) درس مختار").mojText(14, .regular, Moj.tealText)
             }
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16)], alignment: .leading, spacing: 16) {
-                    ForEach(catalog?.subjects ?? []) { s in subjectBox(s) }
+                VStack(spacing: 10) {
+                    ForEach(model.catalog?.subjects ?? []) { s in subjectBox(s) }
                 }
-                .padding(4)
             }
+            .scrollIndicators(.automatic)
         }
-    }
-
-    private var allSelected: Bool {
-        let all = model.catalog?.allLessons.map(\.key) ?? []
-        return !all.isEmpty && Set(all).isSubset(of: selected)
+        .onAppear {
+            if selected.isEmpty { selected = Set(all) }
+            if openSubjects.isEmpty, let first = model.catalog?.subjects.first { openSubjects = [first.id] }
+        }
     }
 
     private func subjectBox(_ s: Subject) -> some View {
         let keys = s.units.flatMap { u in u.lessons.map { LessonKey.make(s.id, $0.id) } }
-        let all = Set(keys).isSubset(of: selected)
-        return VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(get: { all }, set: { on in
-                if on { selected.formUnion(keys) } else { selected.subtract(keys) }
-            })) {
-                HStack {
-                    Text(s.name).mojDisplay(22, .bold)
-                    if !s.hasTests { Chip(text: "بدون اختبارات", fill: Moj.surfaceSoft, color: Moj.inkSecondary) }
+        let count = keys.filter(selected.contains).count
+        let state: CheckState = count == 0 ? .off : count == keys.count ? .on : .mixed
+        let open = openSubjects.contains(s.id)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Button {
+                    if state == .on { selected.subtract(keys) } else { selected.formUnion(keys) }
+                } label: {
+                    HStack(spacing: 12) {
+                        CheckBox(state: state, size: 24, radius: 7)
+                        Text(s.name + (s.hasTests ? "" : "، بدون اختبارات")).mojDisplay(19, .bold)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(s.name)
+                .accessibilityValue(state == .on ? "مختارة" : state == .off ? "مو مختارة" : "بعضها")
+                Spacer()
+                Text("\(AR.n(count)) من \(AR.n(keys.count))").mojText(13, .regular, Moj.muted)
+                Button(open ? "إخفاء الدروس" : "عرض الدروس") {
+                    withAnimation(Motion.out(0.4)) {
+                        if open { openSubjects.remove(s.id) } else { openSubjects.insert(s.id) }
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(MojFont.text(13.5))
+                .foregroundStyle(Moj.tealText)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .contentShape(Rectangle())
             }
-            .toggleStyle(.checkbox)
-            ForEach(s.units) { u in
-                Text(u.title).mojText(13, .semibold, Moj.muted).padding(.top, 6)
-                ForEach(u.lessons) { l in
-                    let k = LessonKey.make(s.id, l.id)
-                    Toggle(isOn: Binding(get: { selected.contains(k) }, set: { on in
-                        if on { selected.insert(k) } else { selected.remove(k) }
-                    })) { Text(l.title).mojText(15) }
-                    .toggleStyle(.checkbox)
-                    .padding(.leading, 12)
+            if open {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .leading), count: 3), alignment: .leading, spacing: 6) {
+                    ForEach(s.units) { u in
+                        ForEach(u.lessons) { l in
+                            let k = LessonKey.make(s.id, l.id)
+                            let on = selected.contains(k)
+                            Button {
+                                if on { selected.remove(k) } else { selected.insert(k) }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    CheckBox(state: on ? .on : .off, size: 20, radius: 6)
+                                    Text(l.title).mojText(14).lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
+                .padding(.leading, 36)
+                .transition(.opacity)
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .mojCard(radius: 24)
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.surfaceSoft))
     }
 
     // MARK: ٢. الموعد
 
+    private var startMoment: Date { startNow ? (model.core?.now ?? Date()) : startDate }
+
+    private var deadline: Date { deadlineDay }
+
     private var dateStep: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("موعد النهاية (موعد الاختبارات)").mojText(18, .semibold)
-                DatePicker("", selection: $deadline, in: Date().addingTimeInterval(3600)..., displayedComponents: [.date, .hourAndMinute])
-                    .labelsHidden().datePickerStyle(.field).font(MojFont.text(16))
-            }
-            .padding(24).mojCard(radius: 24)
-            VStack(alignment: .leading, spacing: 10) {
-                Text("البداية").mojText(18, .semibold)
-                Segmented(options: [(true, "الحين"), (false, "تاريخ ثاني")], selection: $startNow)
-                if !startNow {
-                    DatePicker("", selection: $startDate, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                        .labelsHidden().datePickerStyle(.field)
+        VStack(alignment: .leading, spacing: 18) {
+            heading("متى تخلص الفترة؟", "حط موعد الاختبارات. ما تقدر تغيره بعد ما تبدأ")
+            HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("موعد النهاية").mojText(14, .regular, Moj.muted)
+                    MonthCalendar(month: $shownMonth, selection: $deadlineDay, rangeStart: Calendar.current.startOfDay(for: startMoment))
                 }
+                .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("البداية").mojText(14, .regular, Moj.muted)
+                    HStack(spacing: 2) {
+                        pill("الحين", on: startNow) { startNow = true }
+                        pill("تاريخ ثاني", on: !startNow) { startNow = false }
+                    }
+                    .padding(4)
+                    .mojCard(radius: 999)
+                    if !startNow {
+                        DatePicker("", selection: $startDate, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                            .labelsHidden()
+                            .datePickerStyle(.field)
+                            .environment(\.locale, Locale(identifier: "ar"))
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.surfaceSoft))
+                    }
+                    (Text("القفل ينتهي لما تخلص كل الدروس ") + Text("أو").font(MojFont.text(15.5, .bold)) + Text(" يوصل ") + Text(AR.date(deadline)).font(MojFont.text(15.5, .bold)) + Text("، أيهم أول."))
+                        .mojText(15.5, .regular, Moj.tealDeep)
+                        .lineSpacing(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.mint))
+                        .padding(.top, 8)
+                    Text("الجهاز ينفتح في البريك (كل \(AR.n(Int(model.settings.studyMinutes))) دقيقة) ووقت الأكل (\(mealsWord) باليوم)، والشخص الثاني يقدر يوقف القفل مؤقتاً أو يلغيه.")
+                        .mojText(14, .regular, Moj.inkSecondary)
+                        .lineSpacing(5)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 18).padding(.vertical, 14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.surfaceSoft))
+                }
+                .frame(maxWidth: .infinity)
             }
-            .padding(24).mojCard(radius: 24)
-            Text("القفل ينتهي لما تخلص كل الدروس أو يوصل هذا الموعد.").mojText(16, .medium, Moj.tealDeep)
-            Spacer()
+            if !deadlineValid {
+                Text("موعد النهاية لازم يكون بعد البداية.").mojText(14, .medium, Moj.mistakeText)
+            }
         }
-        .frame(maxWidth: 640, alignment: .leading)
+    }
+
+    private var deadlineValid: Bool { deadline.timeIntervalSince(startMoment) >= 3600 }
+
+    private var mealsWord: String {
+        switch model.settings.mealsPerDay {
+        case 1: return "مرة"
+        case 2: return "مرتين"
+        default: return "\(AR.n(model.settings.mealsPerDay)) مرات"
+        }
+    }
+
+    private func pill(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(Motion.tab) { action() } } label: {
+            Text(title)
+                .font(MojFont.text(14, on ? .medium : .regular))
+                .foregroundStyle(on ? Moj.tealDeep : Moj.muted)
+                .padding(.horizontal, 16).frame(minHeight: 36)
+                .background(Capsule().fill(on ? Moj.mint : Color.clear))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: ٣. المراجعة
 
     private var reviewStep: some View {
         let subjects = Set(selected.map(LessonKey.subjectId)).count
-        let start = startNow ? Date() : startDate
-        let days = max(1, Int(ceil(deadline.timeIntervalSince(start) / 86400)))
+        let days = max(1, Int(ceil(deadline.timeIntervalSince(startMoment) / 86400)))
         let perDay = Double(selected.count) / Double(days)
-        let short = shortLessons
+        let st = model.settings
+        let from = startNow ? "الحين" : AR.date(startDate, style: "EEEE d MMMM، h:mm a")
         return VStack(alignment: .leading, spacing: 18) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: 4), spacing: 16) {
-                StatTile(title: "المواد", value: AR.n(subjects))
-                StatTile(title: "الدروس", value: AR.n(selected.count))
-                StatTile(title: "الأيام", value: AR.n(days))
-                StatTile(title: "باليوم تقريباً", value: AR.digits(String(format: "%.1f", perDay)), note: "درس")
+            heading("راجع قبل ما تسلّم", "بعد هذي الخطوة يكمل الشخص الثاني")
+            HStack(spacing: 12) {
+                reviewTile("المواد", AR.n(subjects))
+                reviewTile("الدروس", AR.n(selected.count))
+                reviewTile("الأيام", AR.n(days))
+                reviewTile("المطلوب باليوم", AR.digits(String(format: "%.1f", perDay)).replacingOccurrences(of: ".", with: "٫") + " درس", highlight: true)
             }
-            Text("من \(AR.date(start)) إلى \(AR.date(deadline))").mojText(17, .medium, Moj.inkSecondary)
-            if !short.isEmpty {
-                Text("تنبيه للمبرمج: \(AR.n(short.count)) من الدروس فيها أقل من \(AR.n(model.settings.minQuestionsPerLesson)) أسئلة.")
-                    .mojText(14, .medium, Moj.mistakeText)
-            }
-            Text("الخطوتين الجاية للشخص الثاني. سلّمه الجهاز.").mojText(16, .semibold, Moj.tealDeep)
-            Spacer()
+            (Text("من ") + Text(from).font(MojFont.text(15, .bold)) + Text(" إلى ") + Text(AR.date(deadline, style: "EEEE d MMMM y")).font(MojFont.text(15, .bold))
+             + Text("، بريك \(AR.minutesWord(Int(st.shortBreakMinutes))) كل \(AR.n(Int(st.studyMinutes))) دقيقة، وكل \(ordinal(st.longBreakEvery)) بريك \(AR.minutesWord(Int(st.longBreakMinutes)))، وقت الأكل \(mealsWord) باليوم، \(AR.minutesWord(Int(st.mealMinutes)))"))
+                .mojText(15)
+                .lineSpacing(7)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 18).padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.surfaceSoft))
+            Spacer(minLength: 0)
+            Text("سلّم الجهاز للشخص الثاني عشان يحط الرقم السري وكود الطوارئ")
+                .mojText(15, .regular, Moj.sandText)
+                .padding(.horizontal, 18).padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.sand))
         }
     }
 
-    private var shortLessons: [String] {
-        guard let c = model.content else { return [] }
-        return selected.filter { k in
-            guard let ref = c.catalog.lesson(key: k), ref.subject.hasTests else { return false }
-            return c.questions(lessonKey: k).count < c.catalog.settings.minQuestionsPerLesson
+    private func reviewTile(_ label: String, _ value: String, highlight: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).mojText(13, .regular, highlight ? Moj.tealDeep : Moj.muted)
+            Text(value).mojDisplay(36, .bold, highlight ? Moj.tealDeep : Moj.ink).lineLimit(1).minimumScaleFactor(0.6)
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(highlight ? Moj.mint : Moj.surfaceSoft))
+    }
+
+    private func ordinal(_ n: Int) -> String {
+        ["", "أول", "ثاني", "ثالث", "رابع", "خامس", "سادس", "سابع", "ثامن", "تاسع", "عاشر"][max(1, min(10, n))]
     }
 
     // MARK: ٤. الرقم السري
 
     private var pinStep: some View {
-        VStack(spacing: 12) {
-            Text(pinFirst == nil ? "اكتب رقم سري" : "أكّد الرقم السري").mojDisplay(30, .bold)
-            Text("أرقام بس، \(AR.n(model.settings.pinMinDigits)) على الأقل. محد غيرك يعرفه.").mojText(15, .regular, Moj.muted)
-            if let pinError { Text(pinError).mojText(14, .medium, Moj.mistakeText) }
-            if model.core?.hasPin == true && pinFirst == nil {
-                Text("الرقم محفوظ.").mojText(15, .semibold, Moj.tealText)
+        let minDigits = model.settings.pinMinDigits
+        let saved = model.core?.hasPin == true && pinFirst == nil && pin.isEmpty
+        return HStack(spacing: 32) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(pinFirst == nil ? "حط الرقم السري" : "أكّد الرقم السري").mojDisplay(32, .bold)
+                Text("أرقام تختارها أنت، \(AR.n(minDigits)) أرقام على الأقل. الطالب ما يشوفها، وبها توقف القفل مؤقتاً أو تلغيه.")
+                    .mojText(15, .regular, Moj.muted)
+                    .lineSpacing(6)
+                    .fixedSize(horizontal: false, vertical: true)
+                PinDots(count: max(minDigits, pin.count), filled: pin.count)
+                    .padding(.vertical, 14)
+                    .modifier(Shake(animatableData: pinShake))
+                Text(pinMessage ?? (saved ? "الرقم محفوظ. تقدر تكمل." : pinFirst == nil ? "اكتب الرقم ثم «تم»" : "اكتبه مرة ثانية"))
+                    .mojText(14, pinIsError ? .medium : .regular, pinIsError ? Moj.mistakeText : (saved ? Moj.tealText : Moj.muted))
             }
-            PinPad(mode: .setup, onSuccess: {}, switchToCode: {}, minDigits: model.settings.pinMinDigits) { entered in
-                if let f = pinFirst {
-                    if f == entered {
-                        do { try model.perform { try $0.setPin(entered) }; pinFirst = nil; pinError = nil; step = 4 }
-                        catch { pinError = "الرقم لازم يكون \(AR.n(model.settings.pinMinDigits)) أرقام على الأقل"; pinFirst = nil }
-                    } else { pinError = "الرقمين مو نفس بعض. ابدأ من جديد."; pinFirst = nil }
-                } else { pinFirst = entered; pinError = nil }
-            }
-            .id(pinFirst ?? "first")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Keypad(order: pinOrder, onDigit: { d in
+                pinMessage = nil; pinIsError = false
+                if pin.count < 12 { pin.append(String(d)) }
+            }, onDelete: {
+                if !pin.isEmpty { pin.removeLast() }
+            }, onOK: submitPin)
+            .frame(width: 300)
         }
-        .frame(maxWidth: 420)
+        .frame(maxHeight: .infinity)
+        .background(DigitKeyCatcher(onDigit: { d in if pin.count < 12 { pin.append(String(d)); pinMessage = nil; pinIsError = false } },
+                                    onDelete: { if !pin.isEmpty { pin.removeLast() } },
+                                    onEnter: submitPin))
+    }
+
+    private func submitPin() {
+        let minDigits = model.settings.pinMinDigits
+        guard pin.count >= minDigits else {
+            pinError("لازم \(AR.n(minDigits)) أرقام على الأقل")
+            return
+        }
+        guard let first = pinFirst else {
+            pinFirst = pin; pin = ""; pinMessage = nil; pinIsError = false
+            pinOrder = Array(0...9).shuffled()
+            return
+        }
+        guard first == pin else {
+            pinFirst = nil; pin = ""
+            pinError("ما تطابق. ابدأ من جديد")
+            return
+        }
+        do {
+            try model.perform { try $0.setPin(pin) }
+            pinFirst = nil; pin = ""; pinMessage = nil; pinIsError = false
+            step = 4
+        } catch EngineError.invalidPin {
+            pinFirst = nil; pin = ""
+            pinError("لازم \(AR.n(minDigits)) أرقام على الأقل")
+        } catch {
+            pinFirst = nil; pin = ""
+            pinError("ما قدرت أحفظ الرقم: الحارس ما يرد. سكّر التطبيق وافتحه من جديد.")
+        }
+    }
+
+    private func pinError(_ text: String) {
+        pinMessage = text
+        pinIsError = true
+        withAnimation(.easeOut(duration: 0.4)) { pinShake += 1 }
+        NSSound.beep()
     }
 
     // MARK: ٥. كود الطوارئ
 
     private var codeStep: some View {
-        HStack(alignment: .top, spacing: 40) {
+        HStack(spacing: 32) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("كود الطوارئ").mojDisplay(32, .bold)
+                Text("امسح الرمز بتطبيق مصادقة في جوالك (مثل Google Authenticator). لو كنت بعيد، تعطي الطالب الكود اللي يطلع بالاتصال، وكل كود يشتغل مرة وحدة.")
+                    .mojText(15, .regular, Moj.muted)
+                    .lineSpacing(6)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("اكتب الكود اللي طلع عندك عشان نتأكد إنه يشتغل:").mojText(14, .regular, Moj.inkSecondary).padding(.top, 10)
+                HStack(spacing: 8) {
+                    ForEach(0..<6, id: \.self) { i in
+                        let chars = Array(code)
+                        Text(i < chars.count ? AR.digits(String(chars[i])) : "")
+                            .mojDisplay(24, .bold)
+                            .frame(width: 42, height: 52)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Moj.surfaceSoft))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(i == chars.count ? Moj.ink : (codeOK ? Moj.tealButton : Moj.outline), lineWidth: 1.5))
+                    }
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    if let secretError {
+                        Text(secretError).mojText(14, .medium, Moj.mistakeText)
+                    } else if codeOK {
+                        Text("الكود يشتغل ✓").mojText(14, .medium, Moj.tealText)
+                    } else if codeError {
+                        Text("الكود غلط. تأكد من وقت الجوال وجرّب الكود الجديد.").mojText(14, .medium, Moj.mistakeText)
+                    } else {
+                        Text("اكتب ٦ أرقام، ثم «تحقق»").mojText(14, .regular, Moj.muted)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 14) {
-                if let s = secret, let img = QR.make(s.url) {
-                    Image(nsImage: img).interpolation(.none).resizable().frame(width: 240, height: 240)
-                        .padding(16).background(RoundedRectangle(cornerRadius: 24).fill(.white))
-                    Text(groups(s.secret)).font(.system(size: 13, design: .monospaced)).foregroundStyle(Moj.muted).textSelection(.disabled)
-                } else {
-                    ProgressView()
+                ZStack {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white)
+                    RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color(nsColor: NSColor(hex: 0xE1ECEA)), lineWidth: 1)
+                    if let s = secret, let img = QR.make(s.url) {
+                        Image(nsImage: img).interpolation(.none).resizable().padding(14)
+                    } else if secretError == nil {
+                        ProgressView().controlSize(.small)
+                    }
                 }
-            }
-            VStack(alignment: .leading, spacing: 14) {
-                Text("امسح الرمز بجوالك").mojDisplay(30, .bold)
-                Text("بتطبيق مصادقة مثل Google Authenticator أو Microsoft Authenticator. الكود يتغير كل ٣٠ ثانية، ويشتغل بدون إنترنت، ويقدر يعطيه للطالب بالاتصال لو كان بعيد.")
-                    .mojText(15, .regular, Moj.inkSecondary)
-                Text("اكتب أول كود يطلع عشان نتأكد إنه يشتغل:").mojText(15, .semibold)
-                HStack(spacing: 12) {
-                    TextField("٠٠٠٠٠٠", text: $code)
-                        .textFieldStyle(.plain).font(MojFont.display(30, .bold)).frame(width: 200)
-                        .padding(.horizontal, 16).frame(height: 58)
-                        .background(RoundedRectangle(cornerRadius: 18).fill(Moj.surface))
+                .frame(width: 200, height: 200)
+                .accessibilityLabel("رمز QR لكود الطوارئ")
+                if let s = secret {
+                    Text(groups(s.secret)).font(.system(size: 13, design: .monospaced)).foregroundStyle(Moj.muted)
                         .environment(\.layoutDirection, .leftToRight)
-                        .onSubmit(checkCode)
-                        .modifier(NoWritingTools())
-                    Button("تأكد") { checkCode() }.buttonStyle(.mojPrimary)
+                        .textSelection(.enabled)
                 }
-                if codeOK { Label("الكود يشتغل", systemImage: "checkmark.circle.fill").font(MojFont.text(16, .semibold)).foregroundStyle(Moj.tealText) }
-                if codeError { Text("الكود غلط. تأكد من وقت الجوال وجرب الكود الجديد.").mojText(14, .medium, Moj.mistakeText) }
+                Keypad(order: [1, 2, 3, 4, 5, 6, 7, 8, 9, 0], okLabel: "تحقق", keyHeight: 46, spacing: 8,
+                       onDigit: typeCode, onDelete: deleteCode, onOK: checkCode)
+                    .frame(width: 240)
             }
-            .frame(maxWidth: 460, alignment: .leading)
         }
-        .onAppear { if secret == nil { secret = try? model.core?.createEmergencySecret() } }
+        .frame(maxHeight: .infinity)
+        .background(DigitKeyCatcher(onDigit: typeCode, onDelete: deleteCode, onEnter: checkCode))
+        .onAppear(perform: makeSecret)
+    }
+
+    private func makeSecret() {
+        guard secret == nil else { return }
+        do { secret = try model.core?.createEmergencySecret(); secretError = nil }
+        catch { secretError = "ما قدرت أجهز كود الطوارئ: الحارس ما يرد. سكّر التطبيق وافتحه من جديد." }
+    }
+
+    private func typeCode(_ d: Int) {
+        codeError = false
+        if codeOK { codeOK = false }
+        if code.count < 6 { code.append(String(d)) }
+        if code.count == 6 { checkCode() }
+    }
+
+    private func deleteCode() {
+        codeOK = false; codeError = false
+        if !code.isEmpty { code.removeLast() }
     }
 
     private func groups(_ s: String) -> String {
@@ -255,39 +480,176 @@ struct SetupView: View {
     }
 
     private func checkCode() {
-        let c = AR.latinDigits(code).filter(\.isNumber)
+        guard code.count == 6 else { codeError = true; return }
         var ok = false
-        model.perform { ok = $0.confirmEmergencyCode(c) }
+        model.perform { ok = $0.confirmEmergencyCode(code) }
         codeOK = ok
-        codeError = !codeOK
+        codeError = !ok
+        if !ok { code = "" }
     }
 
     // MARK: الأزرار
 
+    private var nextDisabled: Bool {
+        switch step {
+        case 0: return selected.isEmpty
+        case 1: return !deadlineValid
+        case 3: return model.core?.hasPin != true
+        case 4: return !codeOK
+        default: return false
+        }
+    }
+
     private var footer: some View {
         HStack {
-            if step > 0 { Button("رجوع") { step -= 1 }.buttonStyle(.mojOutline) }
+            Button("رجوع") { step -= 1 }
+                .buttonStyle(.plain)
+                .font(MojFont.text(15))
+                .foregroundStyle(Moj.muted)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .contentShape(Capsule())
+                .disabled(step == 0)
+                .opacity(step == 0 ? 0.45 : 1)
             Spacer()
-            switch step {
-            case 0: Button("التالي") { step = 1 }.buttonStyle(.mojPrimary).disabled(selected.isEmpty)
-            case 1: Button("التالي") { step = 2 }.buttonStyle(.mojPrimary).disabled(deadline <= (startNow ? Date() : startDate))
-            case 2: Button("التالي") { step = 3 }.buttonStyle(.mojPrimary)
-            case 3: Button("التالي") { step = 4 }.buttonStyle(.mojPrimary).disabled(model.core?.hasPin != true)
-            default: Button("ابدأ الفترة") { confirmStart = true }.buttonStyle(.moj(.teal, height: 54)).disabled(!codeOK)
+            Button(step == 2 ? "سلّم للشخص الثاني" : step == 4 ? "ابدأ الفترة" : "التالي") {
+                if step == 4 { confirmStart = true } else { step += 1 }
             }
+            .buttonStyle(SetupNextStyle(final: step == 4))
+            .disabled(nextDisabled)
+            .keyboardShortcut(step == 3 || step == 4 ? nil : .defaultAction)
         }
+        .padding(.top, 6)
     }
 
     private func start() {
         confirmStart = false
         let order = model.catalog?.allLessons.map(\.key) ?? []
         let lessons = order.filter(selected.contains)
-        let config = PeriodConfig(start: startNow ? (model.core?.now ?? Date()) : startDate, deadline: deadline,
+        let config = PeriodConfig(start: startMoment, deadline: deadline,
                                   timeZoneId: TimeZone.current.identifier, lessons: lessons)
         do {
             try model.perform { try $0.startPeriod(config) }
             if let first = model.selectedSubjects.first { model.tab = .subject(first.id) }
         } catch { NSSound.beep() }
+    }
+}
+
+/// زر «التالي» في الإعداد: El Messiri ١٨، ويصير رمادي إذا معطّل.
+private struct SetupNextStyle: ButtonStyle {
+    var final = false
+    func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration, final: final) }
+    private struct Body: View {
+        let configuration: Configuration
+        let final: Bool
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .font(MojFont.display(18, .semibold))
+                .foregroundStyle(!enabled ? Moj.inkSecondary : final ? Color.white : Moj.onPrimary)
+                .padding(.horizontal, 30).frame(minHeight: 54)
+                .background(Capsule().fill(!enabled ? Moj.track : final ? Moj.tealButton : Moj.primary))
+                .contentShape(Capsule())
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(Motion.out(0.3), value: configuration.isPressed)
+        }
+    }
+}
+
+enum CheckState { case on, off, mixed }
+
+/// مربع اختيار بشكل النموذج.
+struct CheckBox: View {
+    var state: CheckState
+    var size: CGFloat = 24
+    var radius: CGFloat = 7
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(state == .off ? Color.clear : Moj.tealButton)
+            if state == .off {
+                RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Moj.outline, lineWidth: 1.5)
+            }
+            Image(systemName: state == .mixed ? "minus" : "checkmark")
+                .font(.system(size: size * 0.48, weight: .bold))
+                .foregroundStyle(.white)
+                .opacity(state == .off ? 0 : 1)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// تقويم شهري (الأحد أول الأسبوع). الأيام قبل اليوم معطّلة.
+struct MonthCalendar: View {
+    @Binding var month: Date
+    @Binding var selection: Date
+    var rangeStart: Date
+    private var cal: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.firstWeekday = 1
+        c.locale = Locale(identifier: "ar")
+        return c
+    }
+
+    var body: some View {
+        let today = cal.startOfDay(for: Date())
+        let first = cal.date(from: cal.dateComponents([.year, .month], from: month))!
+        let lead = cal.component(.weekday, from: first) - 1
+        let count = cal.range(of: .day, in: .month, for: first)!.count
+        let cells: [Date?] = Array(repeating: nil, count: lead) + (0..<count).map { cal.date(byAdding: .day, value: $0, to: first) }
+        let canGoBack = first > cal.date(from: cal.dateComponents([.year, .month], from: today))!
+        VStack(spacing: 10) {
+            HStack {
+                Button { shift(-1) } label: { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)) }
+                    .buttonStyle(.plain).frame(width: 32, height: 32).contentShape(Rectangle())
+                    .disabled(!canGoBack).opacity(canGoBack ? 1 : 0.3)
+                    .accessibilityLabel("الشهر السابق")
+                Spacer()
+                Text(AR.date(first, style: "MMMM y")).mojDisplay(18, .bold)
+                Spacer()
+                Button { shift(1) } label: { Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)) }
+                    .buttonStyle(.plain).frame(width: 32, height: 32).contentShape(Rectangle())
+                    .accessibilityLabel("الشهر الجاي")
+            }
+            .foregroundStyle(Moj.ink)
+            let cols = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+            LazyVGrid(columns: cols, spacing: 4) {
+                ForEach(["أحد", "إثن", "ثلا", "أرب", "خمي", "جمع", "سبت"], id: \.self) { d in
+                    Text(d).mojText(13, .regular, Moj.muted)
+                }
+            }
+            LazyVGrid(columns: cols, spacing: 4) {
+                ForEach(cells.indices, id: \.self) { i in
+                    if let d = cells[i] { day(d, today: today) } else { Color.clear.frame(height: 34) }
+                }
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.surfaceSoft))
+    }
+
+    private func shift(_ n: Int) {
+        if let m = cal.date(byAdding: .month, value: n, to: month) { withAnimation(Motion.out(0.3)) { month = m } }
+    }
+
+    private func day(_ d: Date, today: Date) -> some View {
+        let past = d <= today
+        let sel = cal.isDate(d, inSameDayAs: selection)
+        let isToday = cal.isDate(d, inSameDayAs: today)
+        let inRange = d > rangeStart && d < selection
+        return Button { selection = d } label: {
+            Text(AR.n(cal.component(.day, from: d)))
+                .font(MojFont.text(14, sel ? .semibold : .regular))
+                .foregroundStyle(sel ? Moj.onPrimary : past ? Moj.faint : Moj.ink)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(sel ? Moj.primary : inRange ? Moj.mint : Color.clear))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(isToday && !sel ? Moj.tealButton : Color.clear, lineWidth: 1.5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(past)
+        .accessibilityLabel(AR.date(d))
     }
 }
 

@@ -96,7 +96,7 @@ final class KioskController {
         mainWindow.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         mainWindow.isMovable = false
         mainWindow.hasShadow = false
-        mainWindow.setFrame(screen.frame, display: true)
+        mainWindow.setFrame(Self.snapshotFrame ?? screen.frame, display: true)
         mainWindow.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         NSApp.presentationOptions = Self.lockedOptions
@@ -194,11 +194,21 @@ final class KioskController {
         mainWindow.hasShadow = true
         mainWindow.titlebarAppearsTransparent = true
         mainWindow.titleVisibility = .hidden
-        if let screen = NSScreen.main {
+        if let snap = Self.snapshotFrame, size.width > 1000 {
+            mainWindow.setFrame(snap, display: true)
+        } else if let screen = NSScreen.main {
             let f = screen.visibleFrame
             let w = min(size.width, f.width), h = min(size.height, f.height)
             mainWindow.setFrame(NSRect(x: f.midX - w / 2, y: f.midY - h / 2, width: w, height: h), display: true)
         }
+    }
+
+    /// نسخة التطوير وقت تصوير الشاشات: مقاس ثابت مثل النموذج.
+    static var snapshotFrame: NSRect? {
+        #if DEV_ESCAPE
+        if SnapshotRunner.directory != nil { return NSRect(x: 0, y: 0, width: 1440, height: 900) }
+        #endif
+        return nil
     }
 
     // MARK: - الاختصارات

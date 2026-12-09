@@ -31,10 +31,27 @@ struct MojCard: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(padding)
-            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(scheme == .dark ? Moj.line : Color.clear, lineWidth: 1))
-            .shadow(color: Moj.shadow.opacity(scheme == .dark ? 0 : 0.35), radius: 25, x: 0, y: 24)
+            .background {
+                // الظل على الشكل بس (مو على النص اللي داخله): 0 24 50 -30 بلون ink شفافية ٠٫٣٥.
+                ZStack {
+                    if scheme != .dark {
+                        GeometryReader { g in
+                            let inset = min(30, min(g.size.width, g.size.height) * 0.3)
+                            RoundedRectangle(cornerRadius: max(0, min(radius, g.size.height / 2) - inset / 2), style: .continuous)
+                                .fill(Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.35)))
+                                .padding(inset)
+                                .offset(y: 24)
+                                .blur(radius: 22)
+                        }
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.04)))
+                            .offset(y: 1)
+                    }
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill)
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(scheme == .dark ? Moj.line : Color.clear, lineWidth: 1)
+                }
+            }
     }
 }
 
@@ -274,19 +291,20 @@ struct AmbientBackground: View {
                     let d1 = CGFloat(sin(t / 22 * 2 * .pi)), d2 = CGFloat(sin(t / 28 * 2 * .pi))
                     ZStack {
                         Circle().fill(Moj.blob1).frame(width: 520, height: 520).blur(radius: 80)
-                            .position(x: 140 + d1 * 40, y: -0 + d1 * -30)
+                            .position(x: 140 + d1 * 40, y: 0 + d1 * -30)
                         Circle().fill(Moj.blob2).frame(width: 420, height: 420).blur(radius: 90).opacity(0.6)
-                            .position(x: geo.size.width - 10 - d2 * 40, y: 330 + d2 * 30)
+                            .position(x: geo.size.width + 10 - d2 * 40, y: 330 + d2 * 30)
                     }
                 }
                 VStack {
                     Spacer()
-                    WaveLayer(color: Moj.mint, amplitude: 10, baseline: 0.35, period: 12, reversed: true, wavelength: 400)
+                    WaveLayer(color: Moj.wave, amplitude: 10, baseline: 0.35, period: 12, reversed: true, wavelength: 400)
                         .frame(height: 110).opacity(0.5)
                 }
             }
         }
         .ignoresSafeArea()
+        .environment(\.layoutDirection, .leftToRight)
         .accessibilityHidden(true)
     }
 }
@@ -393,5 +411,137 @@ struct CenteredHero<Content: View>: View {
         }
         .frame(maxWidth: 720)
         .padding(40)
+    }
+}
+
+// MARK: - لوحة الأرقام (مثل النموذج)
+
+/// زر لوحة الأرقام: زاوية ١٨، خط El Messiri، خلفية بلون الخلفية. «تم» بلون الأزرار الرئيسية.
+struct KeypadKeyStyle: ButtonStyle {
+    enum Kind { case digit, ok, clear }
+    var kind: Kind = .digit
+    var height: CGFloat = 56
+
+    func makeBody(configuration: Configuration) -> some View {
+        KeyBody(configuration: configuration, kind: kind, height: height)
+    }
+
+    private struct KeyBody: View {
+        let configuration: Configuration
+        let kind: Kind
+        let height: CGFloat
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .font(kind == .ok ? MojFont.text(16, .medium) : MojFont.display(23, .semibold))
+                .foregroundStyle(kind == .ok ? Moj.onPrimary : Moj.ink)
+                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(kind == .ok ? Moj.primary : kind == .clear ? Color.clear : Moj.background))
+                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .opacity(enabled ? 1 : 0.45)
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(Motion.out(0.3), value: configuration.isPressed)
+        }
+    }
+}
+
+/// لوحة أرقام ٣×٤: تسعة أرقام، ثم مسح، رقم، تم. الترتيب يجي من برا (مخلوط أو عادي).
+struct Keypad: View {
+    var order: [Int]
+    var okLabel = "تم"
+    var keyHeight: CGFloat = 56
+    var spacing: CGFloat = 10
+    var onDigit: (Int) -> Void
+    var onDelete: () -> Void
+    var onOK: () -> Void
+
+    var body: some View {
+        Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
+            ForEach(0..<3, id: \.self) { r in
+                GridRow {
+                    ForEach(0..<3, id: \.self) { c in digit(order[r * 3 + c]) }
+                }
+            }
+            GridRow {
+                Button(action: onDelete) { Image(systemName: "delete.left").font(.system(size: 20, weight: .medium)) }
+                    .buttonStyle(KeypadKeyStyle(kind: .clear, height: keyHeight))
+                    .accessibilityLabel("مسح")
+                digit(order[9])
+                Button(okLabel, action: onOK).buttonStyle(KeypadKeyStyle(kind: .ok, height: keyHeight))
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func digit(_ n: Int) -> some View {
+        Button { onDigit(n) } label: { Text(AR.n(n)) }
+            .buttonStyle(KeypadKeyStyle(height: keyHeight))
+            .accessibilityLabel("رقم \(AR.n(n))")
+    }
+}
+
+/// يلتقط الأرقام من الكيبورد (والحذف وEnter) للوحات الأرقام.
+struct DigitKeyCatcher: NSViewRepresentable {
+    var onDigit: (Int) -> Void
+    var onDelete: () -> Void
+    var onEnter: () -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
+            if NSApp.keyWindow?.firstResponder is NSTextView { return e }
+            let c = context.coordinator
+            if let ch = e.charactersIgnoringModifiers, let d = Int(AR.latinDigits(ch)), (0...9).contains(d) { c.onDigit(d); return nil }
+            switch e.keyCode {
+            case 51, 117: c.onDelete(); return nil
+            case 36, 76: c.onEnter(); return nil
+            default: return e
+            }
+        }
+        return v
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onDigit = onDigit
+        context.coordinator.onDelete = onDelete
+        context.coordinator.onEnter = onEnter
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(onDigit: onDigit, onDelete: onDelete, onEnter: onEnter) }
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        if let m = coordinator.monitor { NSEvent.removeMonitor(m) }
+    }
+
+    final class Coordinator {
+        var onDigit: (Int) -> Void
+        var onDelete: () -> Void
+        var onEnter: () -> Void
+        var monitor: Any?
+        init(onDigit: @escaping (Int) -> Void, onDelete: @escaping () -> Void, onEnter: @escaping () -> Void) {
+            self.onDigit = onDigit; self.onDelete = onDelete; self.onEnter = onEnter
+        }
+    }
+}
+
+/// نقاط إدخال الرقم السري (١٤ نقطة، تعبئة بلون tealButton).
+struct PinDots: View {
+    var count: Int
+    var filled: Int
+    var size: CGFloat = 14
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(0..<count, id: \.self) { i in
+                Circle()
+                    .fill(i < filled ? Moj.tealButton : Color.clear)
+                    .overlay(Circle().strokeBorder(i < filled ? Color.clear : Moj.outline, lineWidth: 1.5))
+                    .frame(width: size, height: size)
+                    .scaleEffect(i < filled ? 1.1 : 1)
+                    .animation(Motion.out(0.25), value: filled)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement()
+        .accessibilityLabel("\(AR.n(filled)) أرقام")
     }
 }

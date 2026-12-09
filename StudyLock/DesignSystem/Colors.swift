@@ -38,8 +38,12 @@ enum Moj {
     static let shadow = Color(nsColor: NSColor(name: nil) { a in
         a.isDark ? .clear : NSColor(hex: 0x0B2E33).withAlphaComponent(0.35)
     })
-    static let blob1 = dyn(0xBFE7E0, 0x123A37)
-    static let blob2 = dyn(0xF6E7CF, 0x1D3536)
+    static let blob1 = dyn(0xCDEBE6, 0x12332F)
+    static let blob2 = dyn(0xF6E7CF, 0x2A2416)
+    /// الموجة اللي تحت الخلفية.
+    static let wave = dyn(0xDCEEEB, 0x12302E)
+    /// المد داخل كبسولة العداد.
+    static let tide = dyn(0xE6F3F1, 0x173E3A)
 
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { a in NSColor(hex: a.isDark ? dark : light) })

@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreText
+import AppKit
 
 /// الخطوط: El Messiri للعناوين والأرقام الكبيرة، وReadex Pro للنص. الاثنين OFL ومضمّنين.
 enum MojFont {
@@ -13,12 +14,49 @@ enum MojFont {
 
     /// العناوين والأرقام الكبيرة.
     static func display(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
-        .custom("El Messiri", size: size).weight(weight)
+        Font(nsFont(display: true, size: size, weight: weight))
     }
 
     /// النص. أقل مقاس ١٣.
     static func text(_ size: CGFloat = 16, _ weight: Font.Weight = .regular) -> Font {
-        .custom("Readex Pro", size: max(13, size)).weight(weight)
+        Font(nsFont(display: false, size: max(13, size), weight: weight))
+    }
+
+    // الخطين «متغيّرين» (variable): نحدد الوزن بمحور wght مباشرة عشان يطلع نفس وزن التصميم بالضبط.
+    private static var cache: [String: NSFont] = [:]
+    private static let lock = NSLock()
+
+    static func nsFont(display: Bool, size: CGFloat, weight: Font.Weight) -> NSFont {
+        let w = wght(weight, display: display)
+        let key = "\(display)-\(size)-\(w)"
+        lock.lock(); defer { lock.unlock() }
+        if let f = cache[key] { return f }
+        let names = display ? ["ElMessiri-Regular", "El Messiri"] : ["ReadexPro-Regular", "Readex Pro"]
+        var base: NSFont? = nil
+        for n in names { if let f = NSFont(name: n, size: size) { base = f; break } }
+        if base == nil {
+            base = NSFontManager.shared.font(withFamily: display ? "El Messiri" : "Readex Pro", traits: [], weight: 5, size: size)
+        }
+        guard let base else { return NSFont.systemFont(ofSize: size, weight: .regular) }
+        let tag = NSNumber(value: 0x7767_6874) // 'wght'
+        let desc = base.fontDescriptor.addingAttributes([.variation: [tag: NSNumber(value: Double(w))]])
+        let f = NSFont(descriptor: desc, size: size) ?? base
+        cache[key] = f
+        return f
+    }
+
+    private static func wght(_ weight: Font.Weight, display: Bool) -> Int {
+        let v: Int
+        switch weight {
+        case .ultraLight, .thin: v = 200
+        case .light: v = 300
+        case .medium: v = 500
+        case .semibold: v = 600
+        case .bold, .heavy, .black: v = 700
+        default: v = 400
+        }
+        // El Messiri من ٤٠٠ إلى ٧٠٠، وReadex Pro من ١٦٠ إلى ٧٠٠.
+        return display ? max(400, min(700, v)) : max(200, min(700, v))
     }
 }
 

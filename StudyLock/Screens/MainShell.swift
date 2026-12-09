@@ -27,7 +27,7 @@ struct TopBar: View {
     @Namespace private var tabNS
     @State private var showMore = false
 
-    private let maxVisibleSubjects = 5
+    private let maxVisibleSubjects = 4
 
     var body: some View {
         HStack(spacing: 16) {
@@ -38,74 +38,91 @@ struct TopBar: View {
                     Text("موج").mojDisplay(24, .bold)
                     Text("فترة الاختبارات، باقي \(AR.daysWord(model.daysLeft))").mojText(13, .regular, Moj.muted)
                 }
+                .fixedSize()
             }
-            Spacer(minLength: 8)
-            tabs
-            Spacer(minLength: 8)
-            // يسار: البريك والأكل والقفل والحالة
+            .frame(maxWidth: .infinity, alignment: .leading)
+            tabs.layoutPriority(1)
+            // يسار: العداد والأكل والقفل والحالة
             HStack(spacing: 8) {
                 BreakCapsule()
                 MealButton()
                 Button { model.showGuardian = true; model.onWindowModeChange?() } label: {
-                    Image(systemName: "lock.fill").font(.system(size: 15, weight: .semibold))
+                    Image(systemName: "lock").font(.system(size: 17, weight: .regular)).foregroundStyle(Moj.muted)
+                        .frame(width: 44, height: 44)
+                        .mojCard(radius: 22)
+                        .contentShape(Circle())
                 }
-                .buttonStyle(.moj(.outline, height: 44))
+                .buttonStyle(.plain)
                 .accessibilityLabel("لوحة الشخص الثاني")
                 StatusCluster()
             }
+            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 26)
         .padding(.vertical, 16)
+        .fixedSize(horizontal: false, vertical: true)
         .reveal()
     }
 
     private var tabs: some View {
         let subjects = model.selectedSubjects
-        let visible = Array(subjects.prefix(maxVisibleSubjects))
-        let extra = Array(subjects.dropFirst(maxVisibleSubjects))
+        let visible = Array(subjects.prefix(subjects.count > maxVisibleSubjects + 1 ? maxVisibleSubjects : subjects.count))
+        let extra = Array(subjects.dropFirst(visible.count))
+        let extraSelected = extra.first { model.tab == .subject($0.id) }
         return HStack(spacing: 2) {
             ForEach(visible) { s in tabButton(s.name, .subject(s.id)) }
             if !extra.isEmpty {
-                Menu {
-                    ForEach(extra) { s in Button(s.name) { model.select(tab: .subject(s.id)) } }
-                } label: {
-                    Text("المزيد").font(MojFont.text(15, .medium))
+                Button { showMore.toggle() } label: {
+                    tabLabel((extraSelected?.name ?? "المزيد") + " ▾", selected: extraSelected != nil)
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .padding(.horizontal, 16)
-                .frame(minHeight: 40)
+                .buttonStyle(.plain)
+                .popover(isPresented: $showMore, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(extra) { s in
+                            Button {
+                                showMore = false
+                                model.select(tab: .subject(s.id))
+                            } label: {
+                                Text(s.name + (s.hasTests ? "" : "، بدون اختبارات")).mojText(14)
+                                    .padding(.horizontal, 14).padding(.vertical, 11)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(10)
+                    .frame(width: 220)
+                    .environment(\.layoutDirection, .rightToLeft)
+                }
             }
             tabButton("تقدمي", .progress)
-            tabButton("أخطائي", .mistakes, badge: model.state.mistakes.count)
+            tabButton("أخطائي", .mistakes)
         }
         .padding(5)
         .mojCard(radius: 999)
+        .fixedSize()
     }
 
-    private func tabButton(_ title: String, _ tab: AppModel.Tab, badge: Int = 0) -> some View {
-        let selected = model.tab == tab
-        return Button { model.select(tab: tab) } label: {
-            HStack(spacing: 6) {
-                Text(title)
-                if badge > 0 {
-                    Text(AR.n(badge)).font(MojFont.text(13, .semibold))
-                        .foregroundStyle(Moj.mistakeText)
-                        .padding(.horizontal, 7).padding(.vertical, 1)
-                        .background(Capsule().fill(Moj.mistakeBg))
-                }
-            }
-            .font(MojFont.text(15, .medium))
-            .foregroundStyle(selected ? Moj.onPrimary : Moj.inkSecondary)
+    private func tabLabel(_ title: String, selected: Bool) -> some View {
+        Text(title)
+            .font(MojFont.text(14, selected ? .medium : .regular))
+            .foregroundStyle(selected ? Moj.onPrimary : Moj.muted)
+            .lineLimit(1)
             .padding(.horizontal, 16)
             .frame(minWidth: 88, minHeight: 40)
             .background {
                 if selected { Capsule().fill(Moj.primary).matchedGeometryEffect(id: "tab", in: tabNS) }
             }
             .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func tabButton(_ title: String, _ tab: AppModel.Tab) -> some View {
+        let selected = model.tab == tab
+        return Button { model.select(tab: tab) } label: { tabLabel(title, selected: selected) }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -119,29 +136,29 @@ struct BreakCapsule: View {
         let total = core?.breakThreshold ?? 3000
         let idle = core?.isIdleForBreak ?? false
         let testing = model.state.phase == .testing && (model.state.breakDue || remaining <= 0)
-        let fraction = 1 - remaining / max(1, total)
+        let fraction = idle ? 0 : max(0, min(1, 1 - remaining / max(1, total)))
         let (title, value): (String, String) = {
             if testing { return ("البريك", "بعد التسليم") }
             if idle { return ("العداد متوقف", "ما فيه نشاط") }
             return (model.core?.nextBreakIsLong == true ? "البريك الطويل بعد" : "البريك بعد", AR.clock(remaining))
         }()
-        ZStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).mojText(13, .regular, Moj.muted).lineLimit(1)
+            Text(value).font(MojFont.display(18, .bold)).monospacedDigit().foregroundStyle(Moj.ink).lineLimit(1)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 7)
+        .frame(minWidth: 104, alignment: .leading)
+        .background(alignment: .leading) {
             GeometryReader { g in
-                Rectangle().fill(Moj.mint)
+                Rectangle().fill(Moj.tide)
                     .frame(width: g.size.width * fraction)
                     .animation(.linear(duration: 1), value: fraction)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).mojText(13, .regular, Moj.muted)
-                Text(value).font(MojFont.display(17, .semibold)).monospacedDigit().foregroundStyle(Moj.ink)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 5)
+            .environment(\.layoutDirection, .leftToRight)
         }
-        .frame(minWidth: 118, minHeight: 44)
-        .fixedSize(horizontal: true, vertical: false)
         .clipShape(Capsule())
         .mojCard(radius: 999)
+        .fixedSize()
         .accessibilityElement(children: .combine)
     }
 }
@@ -163,18 +180,24 @@ struct MealButton: View {
         }()
         Button { model.mealConfirm = true } label: {
             HStack(spacing: 8) {
-                Text("وقت الأكل")
-                if let note { Text(note).font(MojFont.text(13)) }
+                Text("وقت الأكل").font(MojFont.text(14))
                 HStack(spacing: 4) {
                     ForEach(0..<model.settings.mealsPerDay, id: \.self) { i in
                         Circle().fill(i < remaining ? Moj.amber : Color.clear)
-                            .overlay(Circle().strokeBorder(Moj.amber, lineWidth: 1.2))
+                            .overlay(Circle().strokeBorder(Moj.amber, lineWidth: 1.5))
                             .frame(width: 7, height: 7)
                     }
+                    if let note { Text(note).font(MojFont.text(13)) }
                 }
             }
+            .foregroundStyle(Moj.sandText)
+            .padding(.horizontal, 16).frame(height: 44)
+            .background(Capsule().fill(Moj.sand))
+            .contentShape(Capsule())
+            .opacity(enabled ? 1 : 0.6)
+            .fixedSize()
         }
-        .buttonStyle(.moj(.sand, size: 14, height: 44))
+        .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityLabel("وقت الأكل، باقي \(AR.n(remaining))")
     }

@@ -208,37 +208,39 @@ struct StatusCluster: View {
     @State private var showSound = false
 
     var body: some View {
-        HStack(spacing: 4) {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                Text(AR.time(ctx.date)).font(MojFont.text(15, .medium)).monospacedDigit()
+        HStack(spacing: 2) {
+            Button { showWiFi.toggle(); if showWiFi { status.scan() } } label: {
+                Image(systemName: status.wifiOn ? (status.wifiBars > 0 ? "wifi" : "wifi.exclamationmark") : "wifi.slash")
+                    .frame(width: 36, height: 36).contentShape(Circle())
             }
-            .padding(.horizontal, 8)
+            .buttonStyle(.plain)
+            .accessibilityLabel("الواي فاي")
+            .popover(isPresented: $showWiFi, arrowEdge: .bottom) { WiFiPopover().environment(\.layoutDirection, .rightToLeft) }
+            Button { showSound.toggle() } label: {
+                Image(systemName: status.volume < 0.01 ? "speaker.slash" : (status.volume < 0.5 ? "speaker.wave.1" : "speaker.wave.2"))
+                    .frame(width: 36, height: 36).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("الصوت")
+            .popover(isPresented: $showSound, arrowEdge: .bottom) { SoundPopover().environment(\.layoutDirection, .rightToLeft) }
             if let b = status.batteryPercent {
-                HStack(spacing: 4) {
-                    Image(systemName: batteryIcon(b))
+                HStack(spacing: 5) {
+                    Image(systemName: batteryIcon(b)).font(.system(size: 15, weight: .regular))
                     Text(AR.percent(Double(b))).font(MojFont.text(13))
                 }
                 .padding(.horizontal, 6)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("البطارية \(AR.percent(Double(b)))")
             }
-            Button { showWiFi.toggle(); if showWiFi { status.scan() } } label: {
-                Image(systemName: status.wifiOn ? (status.wifiBars > 0 ? "wifi" : "wifi.exclamationmark") : "wifi.slash")
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(AR.time(ctx.date)).font(MojFont.display(16, .semibold)).monospacedDigit()
             }
-            .buttonStyle(.mojGhost)
-            .accessibilityLabel("الواي فاي")
-            .popover(isPresented: $showWiFi, arrowEdge: .bottom) { WiFiPopover().environment(\.layoutDirection, .rightToLeft) }
-            Button { showSound.toggle() } label: {
-                Image(systemName: status.volume < 0.01 ? "speaker.slash.fill" : (status.volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill"))
-            }
-            .buttonStyle(.mojGhost)
-            .accessibilityLabel("الصوت")
-            .popover(isPresented: $showSound, arrowEdge: .bottom) { SoundPopover().environment(\.layoutDirection, .rightToLeft) }
+            .padding(.leading, 4).padding(.trailing, 8)
         }
         .font(.system(size: 15, weight: .medium))
-        .foregroundStyle(Moj.ink)
-        .padding(.horizontal, 8)
-        .frame(minHeight: 44)
+        .foregroundStyle(Moj.inkSecondary)
+        .padding(.horizontal, 6).padding(.vertical, 4)
+        .fixedSize()
         .mojCard(radius: 999)
     }
 

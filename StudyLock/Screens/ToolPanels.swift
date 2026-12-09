@@ -621,7 +621,7 @@ struct NotesPanel: View {
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
-    private let pens: [Color] = [Moj.ink, Moj.tealButton, Moj.danger, MojTint.math.solid]
+    private let pens: [Color] = [Moj.ink, Moj.tealButton, Moj.danger, SubjectStyle.math.solid]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

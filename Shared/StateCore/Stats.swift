@@ -445,3 +445,38 @@ public final class SearchIndex: @unchecked Sendable {
         return out
     }
 }
+
+// MARK: - خريطة القوة والضعف
+
+public enum StrengthLevel: String, Hashable, Sendable { case strong, medium, weak, untested }
+
+public struct LessonStrength: Hashable, Identifiable, Sendable {
+    public var id: String { lessonKey }
+    public var lessonKey: String
+    public var level: StrengthLevel
+    public var bestScore: Double?
+    public var failedAttempts: Int
+    public var openMistakes: Int
+}
+
+extension StateEngine {
+    /// لكل درس مختار في مادة فيها اختبارات: قوي (٩٠٪ فأكثر وأخطاء قليلة)، متوسط، ضعيف (رسب مرتين أو أفضل درجة أقل من النجاح أو أخطاء كثيرة)، أو ما اختبره.
+    public func lessonStrengths() -> [LessonStrength] {
+        var mistakesByLesson: [String: Int] = [:]
+        for m in state.mistakes.values { mistakesByLesson[m.lessonKey, default: 0] += 1 }
+        return selectedLessons.compactMap { key in
+            guard let ref = catalog.lesson(key: key), ref.subject.hasTests else { return nil }
+            let p = state.progress[key] ?? LessonProgress()
+            let open = mistakesByLesson[key] ?? 0
+            let level: StrengthLevel
+            if let best = p.bestScore {
+                if best <= settings.passAbovePercent || (p.failedAttempts >= 2 && p.status != .passed) || open >= 5 { level = .weak }
+                else if best >= 90 && open <= 1 { level = .strong }
+                else { level = .medium }
+            } else {
+                level = .untested
+            }
+            return LessonStrength(lessonKey: key, level: level, bestScore: p.bestScore, failedAttempts: p.failedAttempts, openMistakes: open)
+        }
+    }
+}

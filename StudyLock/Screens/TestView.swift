@@ -15,7 +15,7 @@ struct TestView: View {
         let n = t.paper.questions.count
         let answered = t.paper.questions.filter { t.answers[$0.key] != nil }.count
         let lessonRef = t.paper.lessonKey.flatMap { model.catalog?.lesson(key: $0) }
-        let title: String = t.paper.isReview ? "اختبار مراجعة من «أخطائي»"
+        let title: String = t.paper.isPractice == true ? "اختبار عشوائي" : t.paper.isReview ? "اختبار مراجعة من «أخطائي»"
             : "اختبار " + (lessonRef.map { "\($0.lesson.title)، \($0.subject.name)" } ?? "")
         let flagged = t.flagged.contains(q.key)
         let tint = t.paper.isReview ? MojTint.brand : SubjectStyle.tint(lessonRef?.subject.id)

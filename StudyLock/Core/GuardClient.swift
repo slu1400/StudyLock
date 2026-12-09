@@ -224,6 +224,14 @@ final class GuardClient {
         if mode == .local { try engine.toggleFavorite(key) } else { try send(.toggleFavorite(key: key)) }
     }
 
+    func beginPractice(subjects: [String], count: Int) throws -> TestPaper {
+        if mode == .local { return try engine.beginPractice(subjects: subjects, count: count) }
+        guard case .paper(let p) = try send(.beginPractice(subjects: subjects, count: count)) else { throw EngineError.notAllowedNow }
+        return p
+    }
+
+    func lessonStrengths() -> [LessonStrength] { engine.lessonStrengths() }
+
     func setDailyGoal(_ goal: DailyGoal?) throws {
         if mode == .local { try engine.setDailyGoal(goal) } else { try send(.setDailyGoal(goal)) }
     }

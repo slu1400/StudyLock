@@ -276,6 +276,8 @@ struct TodayView: View {
     @State private var editingGoal = false
     @State private var goalKind: DailyGoalKind = .lessons
     @State private var goalTarget = 2
+    @State private var practiceSubjects: Set<String> = []
+    @State private var practiceCount = 10
 
     var body: some View {
         let plan = model.core?.dailyPlan()
@@ -290,6 +292,7 @@ struct TodayView: View {
                     goalCard.frame(width: 350).reveal(0.11)
                     planCard(plan).frame(maxWidth: .infinity).reveal(0.14)
                 }
+                practiceCard.reveal(0.17)
             }
             .padding(4)
         }
@@ -477,6 +480,55 @@ struct TodayView: View {
         case .lessons: return "باقي " + AR.lessonsWord(left)
         case .minutes: return "باقي " + AR.duration(Double(left) * 60)
         }
+    }
+
+    // MARK: الاختبار العشوائي
+
+    private var practiceCard: some View {
+        let subjects = model.selectedSubjects.filter(\.hasTests)
+        let chosen = practiceSubjects.isEmpty ? Set(subjects.map(\.id)) : practiceSubjects
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                cardTitle("اختبار عشوائي", icon: "shuffle")
+                Spacer()
+                Text("ما يأثر على تقدم الدروس، والغلط ينحفظ في «أخطائي»").mojText(13, .regular, Moj.muted)
+            }
+            HStack(spacing: 10) {
+                ForEach(subjects) { s in
+                    let on = chosen.contains(s.id)
+                    let t = SubjectStyle.tint(s.id)
+                    Button {
+                        var next = chosen
+                        if on { next.remove(s.id) } else { next.insert(s.id) }
+                        if !next.isEmpty { practiceSubjects = next }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 14))
+                            Text(s.name).font(MojFont.text(14, on ? .medium : .regular))
+                        }
+                        .foregroundStyle(on ? t.text : Moj.inkSecondary)
+                        .padding(.horizontal, 14).frame(height: 38)
+                        .background(Capsule().fill(on ? t.soft : Moj.surface))
+                        .overlay(Capsule().strokeBorder(on ? Color.clear : Moj.line, lineWidth: 1))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressScale(scale: 0.96))
+                }
+                Spacer()
+                IconButton(icon: "minus", label: "أقل", size: 36) { practiceCount = max(StateEngine.practiceRange.lowerBound, practiceCount - 5) }
+                Text("\(AR.n(practiceCount)) سؤال").mojDisplay(20, .semibold).monospacedDigit().frame(minWidth: 80)
+                    .contentTransition(.numericText())
+                IconButton(icon: "plus", label: "أكثر", size: 36) { practiceCount = min(StateEngine.practiceRange.upperBound, practiceCount + 5) }
+                Button { model.beginPractice(subjects: Array(chosen), count: practiceCount) } label: {
+                    Label("ابدأ", systemImage: "play.fill")
+                }
+                .buttonStyle(.moj(.teal, size: 15, height: 44))
+                .disabled(subjects.isEmpty || model.state.phase != .studying)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .mojCard()
     }
 
     // MARK: الخطة المقترحة

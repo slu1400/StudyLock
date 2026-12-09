@@ -424,4 +424,33 @@ final class EngineTests: XCTestCase {
         XCTAssertTrue(hits.allSatisfy { $0.kind == .question })
         XCTAssertTrue(idx.search("   ").isEmpty)
     }
+
+    func testPracticeTestDoesNotChangeLessonProgress() throws {
+        try start()
+        XCTAssertThrowsError(try engine.beginPractice(subjects: ["phy"], count: 3))
+        XCTAssertThrowsError(try engine.beginPractice(subjects: ["read"], count: 10))
+        let paper = try engine.beginPractice(subjects: ["phy", "read"], count: 12)
+        XCTAssertEqual(paper.questions.count, 12)
+        XCTAssertEqual(paper.isPractice, true)
+        XCTAssertEqual(Set(paper.questions.map(\.key)).count, 12)
+        let r = try engine.submitTest(answers: answers(paper, correct: 6))
+        XCTAssertEqual(r.isPractice, true)
+        XCTAssertEqual(r.wrong.count, 6)
+        XCTAssertEqual(engine.state.mistakes.count, 6)
+        XCTAssertFalse(engine.isComplete("phy/l1"))
+        XCTAssertEqual(engine.state.phase, .studying)
+    }
+
+    func testLessonStrengths() throws {
+        try start()
+        var paper = try engine.beginTest(lessonKey: "phy/l1")
+        _ = try engine.submitTest(answers: answers(paper, correct: 10))
+        paper = try engine.beginTest(lessonKey: "phy/l2")
+        _ = try engine.submitTest(answers: answers(paper, correct: 5))
+        let map = Dictionary(uniqueKeysWithValues: engine.lessonStrengths().map { ($0.lessonKey, $0.level) })
+        XCTAssertEqual(map["phy/l1"], .strong)
+        XCTAssertEqual(map["phy/l2"], .weak)
+        XCTAssertEqual(map["phy/l3"], .untested)
+        XCTAssertNil(map["read/r1"])
+    }
 }

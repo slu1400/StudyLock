@@ -19,7 +19,8 @@ struct ResultView: View {
                         .frame(maxHeight: .infinity, alignment: .bottom)
                 }
                 Group {
-                    if r.isReview { review(r, geo.size) }
+                    if r.isPractice == true { practice(r) }
+                    else if r.isReview { review(r, geo.size) }
                     else if r.passed { pass(r, geo.size) }
                     else { fail(r) }
                 }
@@ -110,6 +111,47 @@ struct ResultView: View {
                 .padding(.bottom, size.height * 0.09)
         }
         .padding(.top, size.height * 0.08)
+    }
+
+    /// نتيجة الاختبار العشوائي: الدرجة والأسئلة الغلط، بدون نجاح أو رسوب.
+    private func practice(_ r: TestResult) -> some View {
+        HStack(alignment: .center, spacing: 28) {
+            VStack(spacing: 10) {
+                CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(96, .semibold)).foregroundStyle(Moj.ink)
+                Text(correctLine(r)).mojText(16, .regular, Moj.inkSecondary)
+                Text("اختبار عشوائي").mojDisplay(26, .bold).padding(.top, 8)
+                Text(savedLine(r).map { $0 + "، وما يأثر على تقدم الدروس" } ?? "ما غلطت في ولا سؤال")
+                    .mojText(14.5, .regular, Moj.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button("رجوع لليوم") { close(); model.select(tab: .today) }
+                        .buttonStyle(CardPillStyle(size: 15.5))
+                    Button("اختبار عشوائي ثاني") { close(); model.repeatPractice() }
+                        .buttonStyle(CTAStyle())
+                        .keyboardShortcut(.defaultAction)
+                }
+                .padding(.top, 10)
+            }
+            .frame(width: 320)
+            .reveal()
+            if !r.wrong.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("الأسئلة اللي غلطت فيها (\(AR.n(r.wrong.count)))").mojDisplay(20, .semibold)
+                        ForEach(Array(r.wrong.enumerated()), id: \.element.id) { i, w in
+                            WrongCard(item: w, number: nil).reveal(Motion.stagger(i, base: 0.3))
+                        }
+                    }
+                    .padding(20)
+                }
+                .scrollIndicators(.never)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .mojCard()
+                .reveal(0.2)
+            }
+        }
+        .padding(.horizontal, 40).padding(.top, 24).padding(.bottom, 30)
     }
 
     private func fail(_ r: TestResult) -> some View {

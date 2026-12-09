@@ -11,7 +11,7 @@ struct RootView: View {
             content
             overlays
         }
-        .id(prefs.fontSet)
+        .id("\(prefs.fontSet.rawValue)-\(prefs.textSize.rawValue)")
         .animation(.easeInOut(duration: 0.3), value: prefs.appearance)
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.locale, Locale(identifier: "ar"))
@@ -66,6 +66,10 @@ struct RootView: View {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .padding(.top, 90)
                 .transition(.scale(scale: 0.97, anchor: .top).combined(with: .opacity))
+        }
+        if model.flashcardsOpen && model.state.phase.isLocked && model.test == nil {
+            Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.flashcardsOpen = false }
+            FlashcardsView().transition(.scale(scale: 0.96).combined(with: .opacity))
         }
         if let key = model.lessonReportShown, model.state.phase.isLocked {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.lessonReportShown = nil }

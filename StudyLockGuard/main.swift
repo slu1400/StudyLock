@@ -113,6 +113,7 @@ func handle(_ data: Data) -> Data {
         case .newPeriod: try engine.newPeriod(); return respond()
         case .toggleFavorite(let k): return respond(.bool(try engine.toggleFavorite(k)))
         case .setDailyGoal(let g): try engine.setDailyGoal(g); return respond()
+        case .beginPractice(let s, let c): return respond(.paper(try engine.beginPractice(subjects: s, count: c)))
         case .updateStatus: return respond(.update(updater.status))
         case .checkForUpdates: updater.checkSoon(); return respond(.update(updater.status))
         case .setUpdateToken(let t, let g):

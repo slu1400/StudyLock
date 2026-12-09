@@ -229,6 +229,9 @@ struct AppearanceSettings: View {
                       selection: Binding(get: { prefs.fontSet }, set: { prefs.setFontSet($0) }))
             Text("السرعة والتسارع ١٢٣").font(MojFont.display(22, .semibold)).foregroundStyle(Moj.ink)
                 .padding(.top, 2)
+            Label("حجم الخط", systemImage: "textformat.size").mojText(13, .medium, Moj.muted).padding(.top, 6)
+            Segmented(options: [(MojPrefs.TextSize.normal, "عادي"), (.large, "كبير"), (.larger, "أكبر")],
+                      selection: Binding(get: { prefs.textSize }, set: { prefs.setTextSize($0) }))
             Label("الأصوات الهادئة", systemImage: "speaker.wave.1").mojText(13, .medium, Moj.muted).padding(.top, 6)
             Segmented(options: [(true, "شغالة"), (false, "مكتومة")],
                       selection: Binding(get: { prefs.soundsOn }, set: { prefs.setSoundsOn($0) }))

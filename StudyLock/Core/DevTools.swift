@@ -188,6 +188,29 @@ enum SnapshotRunner {
             model.submitTest()
             await shot("08-result", model, dir: dir)
             model.result = nil
+            model.select(tab: .mistakes)
+            model.flashcardsOpen = true
+            await shot("08b-flashcards", model, dir: dir)
+            model.flashcardsOpen = false
+            model.select(tab: .progress)
+            model.progressSection = 1
+            await shot("08c-stats-after-test", model, dir: dir)
+            model.progressSection = 0
+            model.beginPractice(subjects: model.selectedSubjects.filter(\.hasTests).map(\.id), count: 10)
+            await shot("08d-practice", model, dir: dir)
+            if var t = model.test {
+                for (i, q) in t.paper.questions.enumerated() where i % 3 == 0 {
+                    if let c = q.question.choices?.first { t.answers[q.key] = .choice(c.id) } else { t.answers[q.key] = .bool(true) }
+                }
+                model.test = t
+            }
+            model.submitTest()
+            await shot("08e-practice-result", model, dir: dir)
+            model.result = nil
+            MojPrefs.shared.setTextSize(.larger)
+            model.select(tab: .today)
+            await shot("08f-text-larger", model, dir: dir)
+            MojPrefs.shared.setTextSize(.normal)
         }
         model.showGuardian = true
         model.onWindowModeChange?()

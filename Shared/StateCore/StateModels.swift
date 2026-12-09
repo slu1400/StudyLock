@@ -54,6 +54,8 @@ public struct ActiveTest: Codable, Hashable, Sendable {
     public var attemptId: String
     public var lessonKey: String?
     public var isReview: Bool
+    /// اختبار عشوائي من مادة أو أكثر (ما يأثر على تقدم الدروس).
+    public var isPractice: Bool?
     public var questionKeys: [String]
     public var startedAt: Date
 }
@@ -233,6 +235,7 @@ public struct TestPaper: Codable, Hashable, Sendable {
     public var attemptId: String
     public var lessonKey: String?
     public var isReview: Bool
+    public var isPractice: Bool?
     public var questions: [PaperQuestion]
 }
 
@@ -248,6 +251,7 @@ public struct WrongItem: Codable, Hashable, Identifiable, Sendable {
 public struct TestResult: Codable, Hashable, Sendable {
     public var lessonKey: String?
     public var isReview: Bool
+    public var isPractice: Bool?
     public var score: Double
     public var correctCount: Int
     public var total: Int

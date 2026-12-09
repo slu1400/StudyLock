@@ -64,6 +64,7 @@ final class AppModel {
     var lastInputAt = Date()
     var reportingQuestion: String?
     var formulasOpen = false
+    var flashcardsOpen = false
     var progressSection = 0
     var searchOpen = false
     var searchQuery = ""
@@ -413,6 +414,24 @@ final class AppModel {
             try perform { paper = try $0.beginTest(lessonKey: lessonKey) }
             if let paper { withAnimation(Motion.out(0.6)) { test = TestSession(paper: paper) } }
             calcOpen = false; notesOpen = false
+        } catch { NSSound.beep() }
+    }
+
+    /// آخر إعداد للاختبار العشوائي (عشان «اختبار ثاني»).
+    var lastPractice: (subjects: [String], count: Int)?
+
+    func repeatPractice() {
+        guard let p = lastPractice else { return }
+        beginPractice(subjects: p.subjects, count: p.count)
+    }
+
+    func beginPractice(subjects: [String], count: Int) {
+        lastPractice = (subjects, count)
+        do {
+            var paper: TestPaper?
+            try perform { paper = try $0.beginPractice(subjects: subjects, count: count) }
+            if let paper { withAnimation(Motion.out(0.6)) { test = TestSession(paper: paper) } }
+            calcOpen = false; notesOpen = false; formulasOpen = false
         } catch { NSSound.beep() }
     }
 

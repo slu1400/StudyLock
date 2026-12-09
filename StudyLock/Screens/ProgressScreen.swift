@@ -192,6 +192,7 @@ struct StatsView: View {
                         readinessCard().frame(maxWidth: .infinity)
                         weeklyCard().frame(maxWidth: .infinity)
                     }
+                    strengthCard()
                     HStack(alignment: .top, spacing: 14) {
                         dailyChart(s).frame(maxWidth: .infinity).layoutPriority(1.4)
                         forecastCard(s).frame(maxWidth: .infinity)
@@ -379,6 +380,90 @@ struct StatsView: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .mojCard()
+    }
+
+    /// خريطة القوة والضعف: كل درس فيه اختبار بلون حسب مستواه.
+    private func strengthCard() -> some View {
+        let list = model.core?.lessonStrengths() ?? []
+        let bySubject = Dictionary(grouping: list) { LessonKey.subjectId($0.lessonKey) }
+        let order = model.selectedSubjects.map(\.id).filter { bySubject[$0] != nil }
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                cardTitle("خريطة القوة والضعف")
+                Spacer()
+                HStack(spacing: 14) {
+                    legendDot(.strong); legendDot(.medium); legendDot(.weak); legendDot(.untested)
+                }
+            }
+            ForEach(order, id: \.self) { sid in
+                let items = bySubject[sid] ?? []
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        SubjectIcon(subjectId: sid, size: 24)
+                        Text(model.catalog?.subject(id: sid)?.name ?? sid).mojText(14, .medium)
+                        Text(summary(items)).mojText(13, .regular, Moj.muted)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 40, maximum: 52), spacing: 6)], alignment: .leading, spacing: 6) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { i, it in
+                            strengthChip(it, number: i + 1)
+                        }
+                    }
+                }
+            }
+            if order.isEmpty {
+                Text("تبان بعد أول اختبار درس").mojText(14, .regular, Moj.muted)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .mojCard()
+    }
+
+    private func strengthColors(_ l: StrengthLevel) -> (Color, Color) {
+        switch l {
+        case .strong: return (Moj.success.soft, Moj.success.text)
+        case .medium: return (Moj.warning.soft, Moj.warning.text)
+        case .weak: return (Moj.error.soft, Moj.error.text)
+        case .untested: return (Moj.surfaceSoft, Moj.muted)
+        }
+    }
+
+    private func strengthWord(_ l: StrengthLevel) -> String {
+        switch l { case .strong: return "قوي"; case .medium: return "متوسط"; case .weak: return "ضعيف"; case .untested: return "ما اختبرته" }
+    }
+
+    private func legendDot(_ l: StrengthLevel) -> some View {
+        let (bg, fg) = strengthColors(l)
+        return HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 4).fill(bg)
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(fg.opacity(0.5), lineWidth: 1))
+                .frame(width: 14, height: 14)
+            Text(strengthWord(l)).mojText(13, .regular, Moj.muted)
+        }
+    }
+
+    private func summary(_ items: [LessonStrength]) -> String {
+        let strong = items.filter { $0.level == .strong }.count
+        let weak = items.filter { $0.level == .weak }.count
+        return "\(AR.n(strong)) قوي، \(AR.n(weak)) ضعيف"
+    }
+
+    private func strengthChip(_ it: LessonStrength, number: Int) -> some View {
+        let (bg, fg) = strengthColors(it.level)
+        let title = model.catalog?.lesson(key: it.lessonKey)?.lesson.title ?? ""
+        var tip = "\(title)، \(strengthWord(it.level))"
+        if let b = it.bestScore { tip += "، أفضل درجة \(AR.percent(b))" }
+        if it.openMistakes > 0 { tip += "، \(AR.n(it.openMistakes)) خطأ مفتوح" }
+        return Button { model.open(lessonKey: it.lessonKey) } label: {
+            Text(AR.n(number)).font(MojFont.text(13.5, .medium)).foregroundStyle(fg)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(bg))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(it.level == .untested ? Moj.line : Color.clear, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale(scale: 0.92))
+        .help(tip)
+        .accessibilityLabel(tip)
     }
 
     private func readinessWord(_ p: Int) -> String {

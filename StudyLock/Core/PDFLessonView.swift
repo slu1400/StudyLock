@@ -91,11 +91,24 @@ struct PDFLessonView: NSViewRepresentable {
         controller.view = v
         if startIndex > 0, let p = v.document?.page(at: startIndex) { v.go(to: p) }
         context.coordinator.observe(v)
+        Self.clearScrollBackground(v)
         return v
     }
 
     func updateNSView(_ v: LockedPDFView, context: Context) {
         if v.document !== controller.lesson?.document { v.document = controller.lesson?.document }
+        Self.clearScrollBackground(v)
+    }
+
+    /// خلفية الـPDF شفافة حتى في الوضع الداكن، والسكرول يطفو فوق الصفحة.
+    static func clearScrollBackground(_ v: PDFView) {
+        DispatchQueue.main.async {
+            guard let sv = v.documentView?.enclosingScrollView else { return }
+            sv.drawsBackground = false
+            sv.backgroundColor = .clear
+            sv.contentView.drawsBackground = false
+            sv.scrollerStyle = .overlay
+        }
     }
 
     final class Coordinator: NSObject, PDFViewDelegate {

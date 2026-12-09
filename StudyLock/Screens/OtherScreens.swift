@@ -77,11 +77,12 @@ struct FinishedView: View {
 
     var body: some View {
         let summary = model.core?.summary()
+        GeometryReader { geo in
+        let water = showStats ? 0 : min(150, geo.size.height * 0.16)
         ZStack {
-            if !showStats { BottomWater(height: 150, wave: Color(nsColor: NSColor(hex: 0x7DD3C7)), fill: Moj.breakScreen) }
+            if !showStats { BottomWater(height: water, wave: Color(nsColor: NSColor(hex: 0x7DD3C7)), fill: Moj.breakScreen) }
             ScrollView {
                 VStack(spacing: 14) {
-                    if !showStats { Spacer(minLength: 0).frame(height: 40) }
                     Circle()
                         .fill(RadialGradient(colors: [.white, Color(nsColor: NSColor(hex: 0xE9F3F1)), Color(nsColor: NSColor(hex: 0xBFD7D3))],
                                              center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 70))
@@ -129,11 +130,13 @@ struct FinishedView: View {
                     Text("«إزالة التطبيق» تطلب كلمة سر الماك").mojText(13, .regular, Moj.muted).reveal(0.26)
                     if showStats { StatsView().frame(maxWidth: 1200, minHeight: 700).padding(.top, 20) }
                 }
-                .padding(40)
-                .padding(.bottom, showStats ? 0 : 150)
+                .padding(.horizontal, 40).padding(.vertical, showStats ? 40 : 20)
                 .frame(maxWidth: .infinity)
+                .frame(minHeight: showStats ? 0 : geo.size.height - water - 20)
             }
             .scrollDisabled(!showStats)
+            .padding(.bottom, showStats ? 0 : water + 20)
+        }
         }
         .overlay {
             if confirmUninstall {

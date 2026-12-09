@@ -153,6 +153,9 @@ enum SnapshotRunner {
         model.onWindowModeChange?()
         await shot("09-guardian-pin", model, dir: dir)
         _ = model.authorize(pin: "135790")
+        model.showGuardian = false
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        model.showGuardian = true
         await shot("10-guardian-menu", model, dir: dir)
         model.closeGuardian()
         model.devAddStudy(50 * 60)

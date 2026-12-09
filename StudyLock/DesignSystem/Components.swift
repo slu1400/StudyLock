@@ -54,10 +54,10 @@ struct MojButtonStyle: ButtonStyle {
     var expand = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Body(configuration: configuration, style: self)
+        MojButtonBody(configuration: configuration, style: self)
     }
 
-    private struct Body: View {
+    struct MojButtonBody: View {
         let configuration: Configuration
         let style: MojButtonStyle
         @Environment(\.isEnabled) private var enabled

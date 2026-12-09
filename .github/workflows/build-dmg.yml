@@ -2,6 +2,9 @@ name: Build StudyLock.dmg
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -17,3 +20,10 @@ jobs:
         with:
           name: StudyLock-dmg
           path: Dist/StudyLock.dmg
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest Dist/StudyLock.dmg --title "StudyLock (آخر نسخة)" --notes "ملف التثبيت الجاهز للماك."

@@ -132,7 +132,7 @@ struct SetupView: View {
             .scrollIndicators(.automatic)
         }
         .onAppear {
-            if selected.isEmpty { selected = Set(all) }
+            if selected.isEmpty { selected = Set(model.catalog?.allLessons.filter { $0.lesson.completed != true }.map(\.key) ?? all) }
             if openSubjects.isEmpty, let first = model.catalog?.subjects.first { openSubjects = [first.id] }
         }
     }
@@ -180,7 +180,7 @@ struct SetupView: View {
                             } label: {
                                 HStack(spacing: 8) {
                                     CheckBox(state: on ? .on : .off, size: 20, radius: 6)
-                                    Text(l.title).mojText(14).lineLimit(1)
+                                    Text(l.title + (l.completed == true ? " ✓" : "")).mojText(14, .regular, l.completed == true ? Moj.muted : Moj.ink).lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())

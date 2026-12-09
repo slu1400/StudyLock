@@ -303,6 +303,7 @@ final class AppModel {
 
     // MARK: - المواد بدون اختبارات
 
+    func lessonSecondsRemaining(_ key: String) -> Int { _ = tickCount; return core?.lessonSecondsRemaining(lessonKey: key) ?? 0 }
     func pagesRemaining(_ key: String) -> Int { _ = tickCount; return core?.pagesRemaining(lessonKey: key) ?? 0 }
 
     func markDone(_ key: String) {

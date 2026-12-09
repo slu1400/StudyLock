@@ -4,3 +4,5 @@ Dist/
 xcuserdata/
 *.xcuserstate
 .DS_Store
+StudyLock/Resources/Content/
+Build/

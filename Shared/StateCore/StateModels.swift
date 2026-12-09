@@ -152,6 +152,9 @@ public struct CoreState: Codable, Sendable {
     // التقدم
     public var progress: [String: LessonProgress] = [:]
     public var pageSeconds: [String: [String: Double]] = [:]
+    /// الدرس اللي فيه الطالب الحين (منهج أو شروحات)، وثواني كل درس. اختياري عشان الحالة القديمة تنقرا.
+    public var currentLesson: String?
+    public var lessonSeconds: [String: Double]?
     public var attempts: [TestAttempt] = []
     public var activeTest: ActiveTest?
     public var mistakes: [String: Mistake] = [:]
@@ -249,5 +252,6 @@ public enum EngineError: Error, Codable, Equatable, Sendable {
     case invalidPin
     case unknownLesson
     case pagesIncomplete(remaining: Int)
+    case lessonTimeShort(remainingSeconds: Int)
     case notConfigured
 }

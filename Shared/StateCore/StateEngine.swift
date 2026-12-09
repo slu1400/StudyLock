@@ -116,7 +116,10 @@ public final class StateEngine {
             if let last = state.lastActivityAt, now.timeIntervalSince(last) > settings.statsIdleMinutes * 60 {
                 state.pendingStatsSeconds = 0
             }
-            if state.phase == .studying { accumulatePage(statsCounted) }
+            if state.phase == .studying {
+                accumulatePage(statsCounted)
+                if statsCounted > 0, let lk = state.currentLesson { state.lessonSeconds = (state.lessonSeconds ?? [:]).merging([lk: statsCounted], uniquingKeysWith: +) }
+            }
             if state.studySecondsSinceBreak >= settings.studyMinutes * 60 {
                 if state.phase == .studying { startBreak() } else { state.breakDue = true }
             }
@@ -161,7 +164,10 @@ public final class StateEngine {
 
     /// التطبيق يبلّغ كل ما تتغير الصفحة. nil = المستخدم مو على صفحة منهج (مثلاً في الشروحات).
     public func reportPage(lessonKey: String?, index: Int?) {
-        guard let lessonKey, let index else { state.currentPage = nil; return }
+        guard let lessonKey else { state.currentPage = nil; state.currentLesson = nil; return }
+        state.currentLesson = lessonKey
+        // index سالب = داخل الدرس بس مو على صفحة (الشروحات).
+        guard let index, index >= 0 else { state.currentPage = nil; return }
         state.currentPage = CurrentPage(lessonKey: lessonKey, index: index)
         state.progress[lessonKey, default: LessonProgress()].lastPage = index
     }
@@ -192,6 +198,14 @@ public final class StateEngine {
         guard let ref = catalog.lesson(key: lessonKey) else { return 0 }
         let secs = state.pageSeconds[lessonKey] ?? [:]
         return (0..<ref.lesson.pageCount).filter { (secs[String($0)] ?? 0) < settings.secondsPerPage }.count
+    }
+
+    public func lessonSecondsSpent(lessonKey: String) -> Double { state.lessonSeconds?[lessonKey] ?? 0 }
+
+    /// الثواني الباقية عشان تقدر تعلّم الدرس «خلصت» (للمواد اللي لها حد أدنى بالدقايق)، وإلا 0.
+    public func lessonSecondsRemaining(lessonKey: String) -> Int {
+        guard let ref = catalog.lesson(key: lessonKey), let m = ref.subject.minLessonMinutes else { return 0 }
+        return max(0, Int((m * 60 - lessonSecondsSpent(lessonKey: lessonKey)).rounded(.up)))
     }
 
     public func secondsOnPage(lessonKey: String, index: Int) -> Double {
@@ -243,6 +257,11 @@ public final class StateEngine {
               config.deadline > config.start else { throw EngineError.notConfigured }
         state.period = config
         for key in config.lessons where state.progress[key] == nil { state.progress[key] = LessonProgress() }
+        // الدروس اللي الطالب خلّصها قبل الفترة تظهر «خلص» حتى لو ما اختارها.
+        for ref in catalog.allLessons where ref.lesson.completed == true {
+            var p = state.progress[ref.key] ?? LessonProgress()
+            if !p.status.isComplete { p.status = .done; p.source = .pages; state.progress[ref.key] = p }
+        }
         state.dayKey = ""
         rollDayIfNeeded()
         if config.start <= now { enterStudyingFresh() } else { state.phase = .scheduled }
@@ -566,8 +585,13 @@ public final class StateEngine {
     public func markLessonDone(lessonKey: String) throws {
         guard state.phase == .studying else { throw EngineError.notAllowedNow }
         guard let ref = catalog.lesson(key: lessonKey), !ref.subject.hasTests else { throw EngineError.unknownLesson }
-        let remaining = pagesRemaining(lessonKey: lessonKey)
-        guard remaining == 0 else { throw EngineError.pagesIncomplete(remaining: remaining) }
+        if ref.subject.minLessonMinutes != nil {
+            let secs = lessonSecondsRemaining(lessonKey: lessonKey)
+            guard secs == 0 else { throw EngineError.lessonTimeShort(remainingSeconds: secs) }
+        } else {
+            let remaining = pagesRemaining(lessonKey: lessonKey)
+            guard remaining == 0 else { throw EngineError.pagesIncomplete(remaining: remaining) }
+        }
         var p = state.progress[lessonKey] ?? LessonProgress()
         if !p.status.isComplete { markCompletion() }
         p.status = .done

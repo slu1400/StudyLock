@@ -405,10 +405,10 @@ final class EngineTests: XCTestCase {
         XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(shortBreakMinutes: 40)))
         XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(studyMinutes: 10)))
         XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(offWeekdays: [6, 7])))
-        try engine.setPrefs(StudyPrefs(studyMinutes: 40, shortBreakMinutes: 12))
-        XCTAssertEqual(engine.settings.studyMinutes, 40)
+        try engine.setPrefs(StudyPrefs(studyMinutes: 60, shortBreakMinutes: 12))
+        XCTAssertEqual(engine.settings.studyMinutes, 60)
         XCTAssertEqual(engine.settings.shortBreakMinutes, 12)
-        XCTAssertEqual(engine.breakThreshold, 40 * 60)
+        XCTAssertEqual(engine.breakThreshold, 60 * 60)
     }
 
     func testPresetsAreAllowedAndBreakRatioIsCapped() throws {

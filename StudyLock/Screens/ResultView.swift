@@ -192,8 +192,13 @@ struct WrongCard: View {
             if let e = item.explanation, !e.isEmpty {
                 Text(e).mojText(13.5, .regular, Moj.inkSecondary).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
+            HStack(spacing: 10) {
+                AskChatGPTButton {
+                    model.askChatGPT(questionKey: item.key, question: item.question, yours: item.yourAnswer,
+                                     correct: item.correct, explanation: item.explanation)
+                }
                 Spacer()
+                FavoriteStar(key: item.key, compact: true)
                 Button { model.reportingQuestion = item.key } label: {
                     Label("بلّغ عن السؤال", systemImage: "flag").mojText(13, .regular, Moj.muted).padding(.vertical, 4).contentShape(Rectangle())
                 }
@@ -308,5 +313,51 @@ struct ReportQuestionView: View {
 
     private func label(_ r: ReportReason) -> String {
         switch r { case .wrongAnswer: return "الإجابة غلط"; case .incomplete: return "السؤال ناقص"; case .unrelated: return "ما له علاقة بالدرس" }
+    }
+}
+
+/// نجمة المفضلة لسؤال أو صفحة.
+struct FavoriteStar: View {
+    @Environment(AppModel.self) private var model
+    let key: String
+    var compact = false
+
+    var body: some View {
+        let on = model.isFavorite(key)
+        Button { model.toggleFavorite(key) } label: {
+            Group {
+                if compact {
+                    Image(systemName: on ? "star.fill" : "star").font(.system(size: 14))
+                        .foregroundStyle(on ? Moj.warning.solid : Moj.muted)
+                        .frame(width: 32, height: 32)
+                } else {
+                    Label(on ? "في المفضلة" : "أضف للمفضلة", systemImage: on ? "star.fill" : "star")
+                        .mojText(13.5, .regular, on ? Moj.warning.text : Moj.inkSecondary)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(Capsule().fill(on ? Moj.warning.soft : Moj.surfaceSoft))
+                }
+            }
+            .contentShape(Rectangle())
+            .animation(Motion.spring, value: on)
+        }
+        .buttonStyle(PressScale(scale: 0.96))
+        .help(on ? "شيل من المفضلة" : "أضف للمفضلة")
+        .accessibilityLabel(on ? "شيل من المفضلة" : "أضف للمفضلة")
+    }
+}
+
+/// «اسأل ChatGPT عن هذا السؤال»: ينسخ السؤال وإجابتك والصحيحة ويفتح ChatGPT.
+struct AskChatGPTButton: View {
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label("اسأل ChatGPT عنه", systemImage: "bubble.left.and.text.bubble.right")
+                .mojText(13, .regular, Moj.tealText)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Capsule().fill(Moj.mint))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale(scale: 0.96))
+        .help("ينسخ السؤال وإجابتك والإجابة الصحيحة، ويفتح ChatGPT")
     }
 }

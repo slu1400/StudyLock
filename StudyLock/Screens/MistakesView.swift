@@ -149,6 +149,13 @@ struct MistakeCard: View {
                     Text("غلطت فيه " + (times == 1 ? "مرة" : times == 2 ? "مرتين" : "\(AR.n(times)) مرات")).mojText(13, .regular, Moj.muted)
                 }
                 Spacer()
+                if let q {
+                    AskChatGPTButton {
+                        model.askChatGPT(questionKey: mistake.questionKey, question: q, yours: mistake.lastAnswer,
+                                         correct: entry?.answer, explanation: entry?.explanation)
+                    }
+                }
+                FavoriteStar(key: mistake.questionKey, compact: true)
                 Button { model.reportingQuestion = mistake.questionKey } label: {
                     Label("بلّغ عن السؤال", systemImage: "flag").font(MojFont.text(13)).foregroundStyle(Moj.muted)
                         .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())

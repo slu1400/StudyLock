@@ -159,6 +159,12 @@ public struct CoreState: Codable, Sendable {
     public var activeTest: ActiveTest?
     public var mistakes: [String: Mistake] = [:]
     public var reports: [QuestionReport] = []
+    /// المفضلة: مفاتيح أسئلة ("subject/lesson#q") وصفحات ("subject/lesson@index"). اختياري عشان الحالة القديمة تنقرا.
+    public var favorites: [String]?
+    /// آخر درس فتحه الطالب (لـ«كمّل من حيث وقفت»)، ما ينمسح لما يطلع من الدرس.
+    public var lastLessonKey: String?
+    /// الهدف اليومي اللي يحدده الطالب.
+    public var dailyGoal: DailyGoal?
 
     // الإحصائيات
     public var events: [EventRecord] = []
@@ -184,6 +190,29 @@ public struct CoreState: Codable, Sendable {
     public var lastSavedAt: Date?
 
     public init() {}
+}
+
+public enum DailyGoalKind: String, Codable, Sendable { case lessons, minutes }
+
+public struct DailyGoal: Codable, Hashable, Sendable {
+    public var kind: DailyGoalKind
+    public var target: Int
+    public init(kind: DailyGoalKind, target: Int) { self.kind = kind; self.target = target }
+
+    /// الحدود المسموحة: من درس إلى ٢٠ درس، أو من ١٥ دقيقة إلى ١٥ ساعة.
+    public static func range(_ kind: DailyGoalKind) -> ClosedRange<Int> { kind == .lessons ? 1...20 : 15...900 }
+}
+
+public enum FavoriteKey {
+    public static func page(_ lessonKey: String, _ index: Int) -> String { "\(lessonKey)@\(index)" }
+    /// يرجع الدرس ورقم الصفحة لو المفتاح مفتاح صفحة.
+    public static func splitPage(_ key: String) -> (lesson: String, index: Int)? {
+        guard !key.contains("#") else { return nil }
+        let p = key.split(separator: "@", maxSplits: 1).map(String.init)
+        guard p.count == 2, let i = Int(p[1]), i >= 0 else { return nil }
+        return (p[0], i)
+    }
+    public static func isQuestion(_ key: String) -> Bool { key.contains("#") }
 }
 
 public struct CurrentPage: Codable, Hashable, Sendable {

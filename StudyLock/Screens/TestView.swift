@@ -53,6 +53,7 @@ struct TestView: View {
                 HStack {
                     Text(q.question.type == .truefalse ? "صح أو خطأ" : "اختر الإجابة الصحيحة").mojText(13.5, .regular, Moj.muted)
                     Spacer()
+                    FavoriteStar(key: q.key)
                     Button {
                         update { s in if s.flagged.contains(q.key) { s.flagged.remove(q.key) } else { s.flagged.insert(q.key) } }
                     } label: {

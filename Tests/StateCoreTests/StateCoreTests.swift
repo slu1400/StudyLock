@@ -294,4 +294,134 @@ final class EngineTests: XCTestCase {
         XCTAssertGreaterThan(s.studySeconds, 25 * 60)
         XCTAssertEqual(engine.forecast(), .notEnoughData)
     }
+
+    // MARK: - الميزات الجديدة
+
+    func testFavoritesToggleAndValidate() throws {
+        try start()
+        XCTAssertTrue(try engine.toggleFavorite("phy/l1#q1"))
+        XCTAssertTrue(engine.isFavorite("phy/l1#q1"))
+        XCTAssertTrue(try engine.toggleFavorite(FavoriteKey.page("phy/l2", 1)))
+        XCTAssertFalse(try engine.toggleFavorite("phy/l1#q1"))
+        XCTAssertFalse(engine.isFavorite("phy/l1#q1"))
+        XCTAssertThrowsError(try engine.toggleFavorite("phy/l1#nope"))
+        XCTAssertThrowsError(try engine.toggleFavorite("phy/l9@0"))
+        XCTAssertThrowsError(try engine.toggleFavorite(FavoriteKey.page("phy/l2", 5)))
+        XCTAssertEqual(engine.state.favorites ?? [], ["phy/l2@1"])
+        XCTAssertEqual(FavoriteKey.splitPage("phy/l2@1")?.index, 1)
+        XCTAssertNil(FavoriteKey.splitPage("phy/l2#q1"))
+    }
+
+    func testOldStateWithoutNewFieldsStillDecodes() throws {
+        try start()
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(engine.state)) as! [String: Any]
+        json["favorites"] = nil; json["dailyGoal"] = nil; json["lastLessonKey"] = nil
+        let data = try JSONSerialization.data(withJSONObject: json)
+        let decoded = try JSONDecoder().decode(CoreState.self, from: data)
+        XCTAssertNil(decoded.favorites)
+        XCTAssertEqual(decoded.phase, .studying)
+    }
+
+    func testLastLessonSurvivesLeavingTheLesson() throws {
+        try start()
+        engine.reportPage(lessonKey: "phy/l2", index: 1)
+        engine.reportPage(lessonKey: nil, index: nil)
+        XCTAssertNil(engine.state.currentLesson)
+        XCTAssertEqual(engine.state.lastLessonKey, "phy/l2")
+        XCTAssertEqual(engine.state.progress["phy/l2"]?.lastPage, 1)
+    }
+
+    func testDailyGoalLessonsAndMinutes() throws {
+        try start()
+        XCTAssertThrowsError(try engine.setDailyGoal(DailyGoal(kind: .lessons, target: 0)))
+        XCTAssertThrowsError(try engine.setDailyGoal(DailyGoal(kind: .minutes, target: 5)))
+        try engine.setDailyGoal(DailyGoal(kind: .lessons, target: 2))
+        let paper = try engine.beginTest(lessonKey: "phy/l1")
+        _ = try engine.submitTest(answers: answers(paper, correct: 10))
+        var g = try XCTUnwrap(engine.dailyGoalProgress())
+        XCTAssertEqual(g.done, 1)
+        XCTAssertFalse(g.achieved)
+        try engine.setDailyGoal(DailyGoal(kind: .minutes, target: 15))
+        engine.reportPage(lessonKey: "phy/l2", index: 0)
+        run(seconds: 20 * 60)
+        g = try XCTUnwrap(engine.dailyGoalProgress())
+        XCTAssertTrue(g.achieved)
+        try engine.setDailyGoal(nil)
+        XCTAssertNil(engine.dailyGoalProgress())
+    }
+
+    func testStreakCountsConsecutiveDays() throws {
+        try start()
+        let tz = engine.state.period!.timeZone
+        let ds = engine.settings.dayStartOffsetSeconds
+        func key(_ i: Int) -> String { DayMath.dayKey(engine.now.addingTimeInterval(-Double(i) * 86400), timeZone: tz, dayStart: ds) }
+        var st = engine.state
+        st.studyByDay[key(1)] = 3600
+        st.studyByDay[key(2)] = 3600
+        st.studyByDay[key(4)] = 3600
+        engine.adopt(st, now: engine.now)
+        // اليوم ما وصل الحد: السلسلة من أمس.
+        XCTAssertEqual(engine.studyStreak(), 2)
+        st.studyByDay[key(0)] = 3600
+        engine.adopt(st, now: engine.now)
+        XCTAssertEqual(engine.studyStreak(), 3)
+    }
+
+    func testReadinessAndPlanAndWeekly() throws {
+        try start()
+        let paper = try engine.beginTest(lessonKey: "phy/l1")
+        _ = try engine.submitTest(answers: answers(paper, correct: 10))
+        let r = engine.readiness()
+        XCTAssertEqual(r.map(\.subjectId), ["phy", "read"])
+        XCTAssertGreaterThan(r[0].percent, r[1].percent)
+        XCTAssertEqual(r[0].averageScore ?? 0, 100, accuracy: 0.1)
+        let plan = try XCTUnwrap(engine.dailyPlan())
+        XCTAssertEqual(plan.remaining, 3)
+        XCTAssertEqual(plan.doneToday, 1)
+        XCTAssertGreaterThanOrEqual(plan.lessonsPerDay, 1)
+        XCTAssertEqual(Set(plan.today).count, plan.today.count)
+        XCTAssertFalse(plan.today.contains("phy/l1"))
+        let w = engine.weeklySummary()
+        XCTAssertEqual(w.lessonsDone, 1)
+        XCTAssertEqual(w.tests, 1)
+    }
+
+    func testPlanSpreadsAcrossSubjects() throws {
+        try start()
+        var st = engine.state
+        let todayStart = DayMath.nextDayStart(after: engine.now, timeZone: st.period!.timeZone,
+                                              dayStart: engine.settings.dayStartOffsetSeconds).addingTimeInterval(-86400)
+        st.period!.deadline = todayStart.addingTimeInterval(1.5 * 86400)
+        engine.adopt(st, now: engine.now)
+        let plan = try XCTUnwrap(engine.dailyPlan())
+        XCTAssertEqual(plan.daysLeft, 2)
+        XCTAssertEqual(plan.today.count, 2)
+        XCTAssertEqual(Set(plan.today.map(LessonKey.subjectId)).count, 2)
+    }
+
+    func testLessonReport() throws {
+        try start()
+        engine.reportPage(lessonKey: "read/r1", index: 0)
+        run(seconds: 90)
+        engine.reportPage(lessonKey: "read/r1", index: 1)
+        run(seconds: 90)
+        let rep = try XCTUnwrap(engine.lessonReport(lessonKey: "read/r1"))
+        XCTAssertEqual(rep.pageCount, 2)
+        XCTAssertEqual(rep.pagesRead, 2)
+        XCTAssertEqual(rep.rating, .thorough)
+    }
+
+    func testArabicSearchIgnoresDiacriticsAndHamza() {
+        XCTAssertEqual(ArabicSearch.normalize("الإِحْصَاءُ"), ArabicSearch.normalize("الاحصاء"))
+        XCTAssertEqual(ArabicSearch.normalize("مسألة"), ArabicSearch.normalize("مساله"))
+        XCTAssertEqual(ArabicSearch.normalize("سؤال ١٢"), "سوال 12")
+        let idx = SearchIndex(catalog: Self.catalog(), lessons: ["phy/l1", "phy/l2", "read/r1"], questions: { _ in
+            [Question(id: "q1", type: .mcq, text: "ما وحدة القُوَّة؟", choices: [Choice(id: "a", text: "نيوتن")])]
+        })
+        XCTAssertEqual(idx.search("دَرْس ٢").first?.lessonKey, "phy/l2")
+        let hits = idx.search("القوة نيوتن")
+        XCTAssertEqual(hits.count, 2)
+        XCTAssertTrue(hits.allSatisfy { $0.kind == .question })
+        XCTAssertTrue(idx.search("   ").isEmpty)
+    }
 }

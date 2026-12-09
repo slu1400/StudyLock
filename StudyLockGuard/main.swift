@@ -111,6 +111,8 @@ func handle(_ data: Data) -> Data {
         case .setQuestionExcluded(let t, let r, let e): try engine.setQuestionExcluded(token: t, reportId: r, excluded: e); return respond()
         case .correctAnswer(let k): return respond(.answer(engine.correctAnswer(forKey: k)))
         case .newPeriod: try engine.newPeriod(); return respond()
+        case .toggleFavorite(let k): return respond(.bool(try engine.toggleFavorite(k)))
+        case .setDailyGoal(let g): try engine.setDailyGoal(g); return respond()
         case .updateStatus: return respond(.update(updater.status))
         case .checkForUpdates: updater.checkSoon(); return respond(.update(updater.status))
         case .setUpdateToken(let t, let g):

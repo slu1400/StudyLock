@@ -27,7 +27,7 @@ enum AwayTransition: Equatable {
 @MainActor
 @Observable
 final class AppModel {
-    enum Tab: Hashable { case subject(String), progress, mistakes }
+    enum Tab: Hashable { case today, subject(String), progress, mistakes, favorites }
     enum StudyMode: Hashable { case pdf, web }
 
     // المصدر
@@ -42,7 +42,7 @@ final class AppModel {
     private(set) var tickCount = 0
 
     // التنقل
-    var tab: Tab = .progress
+    var tab: Tab = .today
     var lessonBySubject: [String: String] = [:]
     var mode: StudyMode = .pdf
     var reading = false
@@ -63,6 +63,18 @@ final class AppModel {
     var lastTransition = Date()
     var lastInputAt = Date()
     var reportingQuestion: String?
+    var formulasOpen = false
+    var progressSection = 0
+    var searchOpen = false
+    var searchQuery = ""
+    /// طلب فتح صفحة معيّنة في الدرس (من البحث أو المفضلة أو «كمّل من حيث وقفت»).
+    var pageJump: (lessonKey: String, index: Int)?
+    /// طلب فتح رابط في الشروحات (زر «اسأل ChatGPT»).
+    var webRequest: URL?
+    /// رسالة هادئة تظهر فوق وتختفي.
+    var toast: String?
+    private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var searchIndexCache: SearchIndex?
 
     // الإعداد
     var setupStep = 0
@@ -109,7 +121,7 @@ final class AppModel {
         if let core {
             if core.state.phase == .testing { core.abandonTest() }
             sync()
-            if let first = selectedSubjects.first { tab = .subject(first.id) }
+            if selectedSubjects.isEmpty == false { tab = .today }
             // بعد التحديث التلقائي (أو أي إعادة تشغيل): يرجع لنفس الدرس، والـPDF يفتح على آخر صفحة.
             if let k = core.state.currentLesson, core.state.period?.lessons.contains(k) == true {
                 let sid = LessonKey.subjectId(k)
@@ -142,9 +154,10 @@ final class AppModel {
         if before != after { phaseChanged(from: before, to: after) } else { onWindowModeChange?() }
         if after.isAway, let r = core.awayRemaining, r <= 60, !core.state.lastMinuteWarned, after != .paused {
             core.markLastMinuteWarned()
-            NSSound(named: "Glass")?.play()
+            Sounds.play(.lastMinute)
             sync()
         }
+        checkDailyGoal()
     }
 
     /// كل استدعاء يغيّر الحالة يمر من هنا عشان الواجهة تتحدث ويتعامل مع تغيّر الحالة.
@@ -160,6 +173,7 @@ final class AppModel {
     private func phaseChanged(from: Phase, to: Phase) {
         markTransition()
         if from.isLocked && to.isAway {
+            if to == .shortBreak || to == .longBreak { Sounds.play(.sessionEnd) }
             awayTransition = .opening(to)
             test = nil
             calcOpen = false
@@ -169,6 +183,7 @@ final class AppModel {
                 self.onWindowModeChange?()
             }
         } else if from.isAway && to.isLocked {
+            Sounds.play(.backToStudy)
             showGuardian = false
             awayTransition = .closing
             onWindowModeChange?()
@@ -177,7 +192,7 @@ final class AppModel {
                 if self.awayTransition == .closing { self.awayTransition = .none }
             }
         } else {
-            if to == .finished { test = nil; result = nil; showGuardian = false }
+            if to == .finished { test = nil; result = nil; showGuardian = false; searchIndexCache = nil; lessonReportShown = nil }
             onWindowModeChange?()
         }
     }
@@ -274,6 +289,122 @@ final class AppModel {
         markTransition()
     }
 
+    // MARK: - اليوم والهدف والمفضلة والبحث
+
+    var dailyGoal: DailyGoalProgress? { _ = tickCount; return core?.dailyGoalProgress() }
+    var streak: Int { _ = tickCount; return core?.studyStreak() ?? 0 }
+
+    func setDailyGoal(_ goal: DailyGoal?) {
+        do { try perform { try $0.setDailyGoal(goal) } } catch { NSSound.beep() }
+    }
+
+    private func checkDailyGoal() {
+        guard state.phase.isLocked, let g = core?.dailyGoalProgress(), g.achieved else { return }
+        let key = "moj.goalCelebrated"
+        let stamp = "\(state.dayKey)-\(g.goal.kind.rawValue)-\(g.goal.target)"
+        guard UserDefaults.standard.string(forKey: key) != stamp else { return }
+        UserDefaults.standard.set(stamp, forKey: key)
+        Sounds.play(.goal)
+        showToast("حققت هدفك اليومي")
+    }
+
+    func showToast(_ text: String) {
+        toastTask?.cancel()
+        withAnimation(Motion.out(0.5)) { toast = text }
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.out(0.5)) { self.toast = nil }
+        }
+    }
+
+    func isFavorite(_ key: String) -> Bool { state.favorites?.contains(key) ?? false }
+
+    func toggleFavorite(_ key: String) {
+        do { try perform { try $0.toggleFavorite(key) } } catch { NSSound.beep() }
+    }
+
+    /// يفتح الدرس على صفحة معيّنة (ترتيبها داخل الدرس).
+    func open(lessonKey: String, page index: Int) {
+        pageJump = (lessonKey, index)
+        mode = .pdf
+        open(lessonKey: lessonKey)
+    }
+
+    /// «كمّل من حيث وقفت»: آخر درس وآخر صفحة.
+    var resumeLessonKey: String? {
+        guard let k = state.lastLessonKey ?? state.currentLesson, state.period?.lessons.contains(k) == true else { return nil }
+        return k
+    }
+
+    func resume() {
+        guard let k = resumeLessonKey else { return }
+        open(lessonKey: k, page: progress(k).lastPage)
+    }
+
+    var searchIndex: SearchIndex? {
+        if let searchIndexCache { return searchIndexCache }
+        guard let catalog, let content, let lessons = state.period?.lessons else { return nil }
+        let idx = SearchIndex(catalog: catalog, lessons: lessons, questions: { content.questions(lessonKey: $0) })
+        searchIndexCache = idx
+        return idx
+    }
+
+    func searchResults() -> [SearchHit] { searchIndex?.search(searchQuery) ?? [] }
+
+    /// يفتح نتيجة البحث: الدرس، أو صفحة السؤال لو معروفة.
+    func openHit(_ hit: SearchHit) {
+        searchOpen = false
+        if hit.kind == .question, let page = hit.page, let index = pageIndex(lessonKey: hit.lessonKey, printed: page) {
+            open(lessonKey: hit.lessonKey, page: index)
+        } else {
+            mode = .pdf
+            open(lessonKey: hit.lessonKey)
+        }
+    }
+
+    /// ترتيب الصفحة داخل الدرس من رقمها المطبوع في الكتاب.
+    func pageIndex(lessonKey: String, printed: Int) -> Int? {
+        guard let ref = catalog?.lesson(key: lessonKey) else { return nil }
+        var i = 0
+        for r in ref.lesson.ranges {
+            let offset = ref.subject.file(id: r.file)?.pageOffset ?? 0
+            for p in r.from...max(r.from, r.to) {
+                if p - offset == printed { return i }
+                i += 1
+            }
+        }
+        return nil
+    }
+
+    /// «اسأل ChatGPT عن هذا السؤال»: ينسخ السؤال وإجابتك والصحيحة، ويفتح ChatGPT في الشروحات.
+    func askChatGPT(questionKey: String, question: Question, yours: AnswerValue?, correct: AnswerValue?, explanation: String?) {
+        func text(_ v: AnswerValue?) -> String {
+            guard let v else { return "ما جاوبت" }
+            switch v {
+            case .bool(let b): return b ? "صح" : "خطأ"
+            case .choice(let id): return question.choices?.first { $0.id == id }?.text ?? id
+            }
+        }
+        var lines = ["اشرح لي هذا السؤال خطوة خطوة، وليش إجابتي غلط:", "", "السؤال: \(question.text)"]
+        if let ch = question.choices, !ch.isEmpty {
+            lines.append("الخيارات: " + ch.map(\.text).joined(separator: "، "))
+        }
+        lines.append("إجابتي: \(text(yours))")
+        if let correct { lines.append("الإجابة الصحيحة: \(text(correct))") }
+        if let explanation, !explanation.isEmpty { lines.append("شرح الكتاب: \(explanation)") }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(lines.joined(separator: "\n"), forType: .string)
+        let lessonKey = LessonKey.split(questionKey: questionKey).lesson
+        test = nil
+        result = nil
+        mode = .web
+        webRequest = URL(string: "https://chatgpt.com")
+        open(lessonKey: lessonKey)
+        showToast("نسخت السؤال، الصقه في ChatGPT بـ⌘V")
+    }
+
     // MARK: - الاختبار
 
     func beginTest(lessonKey: String) {
@@ -312,10 +443,17 @@ final class AppModel {
     // MARK: - المواد بدون اختبارات
 
     func lessonSecondsRemaining(_ key: String) -> Int { _ = tickCount; return core?.lessonSecondsRemaining(lessonKey: key) ?? 0 }
+    func lessonSecondsSpent(_ key: String) -> Double { _ = tickCount; return core?.lessonSecondsSpent(lessonKey: key) ?? 0 }
+    func lessonReport(_ key: String) -> LessonReport? { _ = tickCount; return core?.lessonReport(lessonKey: key) }
+    /// تقييم الدرس اللي انعرض بعد «خلصت».
+    var lessonReportShown: String?
     func pagesRemaining(_ key: String) -> Int { _ = tickCount; return core?.pagesRemaining(lessonKey: key) ?? 0 }
 
     func markDone(_ key: String) {
-        do { try perform { try $0.markLessonDone(lessonKey: key) } } catch { NSSound.beep() }
+        do {
+            try perform { try $0.markLessonDone(lessonKey: key) }
+            if state.phase != .finished { withAnimation(Motion.out(0.5)) { lessonReportShown = key } }
+        } catch { NSSound.beep() }
     }
 
     // MARK: - الأكل والبريك

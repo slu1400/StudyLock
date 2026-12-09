@@ -537,7 +537,7 @@ struct SetupView: View {
                                   timeZoneId: TimeZone.current.identifier, lessons: lessons)
         do {
             try model.perform { try $0.startPeriod(config) }
-            if let first = model.selectedSubjects.first { model.tab = .subject(first.id) }
+            model.tab = .today
         } catch { NSSound.beep() }
     }
 }

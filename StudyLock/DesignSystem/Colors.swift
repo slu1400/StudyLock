@@ -151,11 +151,20 @@ final class MojPrefs {
 
     private(set) var appearance: Appearance
     private(set) var fontSet: FontSet
+    /// الأصوات الهادئة (نهاية الجلسة، قبل نهاية البريك، الرجوع، الهدف اليومي).
+    private(set) var soundsOn: Bool
 
     private init() {
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "moj.appearance") ?? "") ?? .light
         fontSet = FontSet(rawValue: UserDefaults.standard.string(forKey: "moj.fontSet") ?? "") ?? .a
+        soundsOn = UserDefaults.standard.object(forKey: "moj.sounds") as? Bool ?? true
         MojFont.current = fontSet
+    }
+
+    func setSoundsOn(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "moj.sounds")
+        soundsOn = on
+        if on { Sounds.play(.goal, force: true) }
     }
 
     func setAppearance(_ a: Appearance) {
@@ -177,5 +186,30 @@ final class MojPrefs {
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         case .system: NSApp.appearance = nil
         }
+    }
+}
+
+// MARK: - الأصوات
+
+/// أصوات النظام الخفيفة بصوت منخفض. تنكتم من الإعدادات.
+@MainActor
+enum Sounds {
+    enum Cue {
+        case sessionEnd, lastMinute, backToStudy, goal
+        var name: String {
+            switch self {
+            case .sessionEnd: return "Glass"
+            case .lastMinute: return "Tink"
+            case .backToStudy: return "Pop"
+            case .goal: return "Hero"
+            }
+        }
+    }
+
+    static func play(_ cue: Cue, force: Bool = false) {
+        guard force || MojPrefs.shared.soundsOn else { return }
+        guard let s = NSSound(named: NSSound.Name(cue.name))?.copy() as? NSSound else { return }
+        s.volume = 0.35
+        s.play()
     }
 }

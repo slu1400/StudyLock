@@ -166,6 +166,7 @@ public final class StateEngine {
     public func reportPage(lessonKey: String?, index: Int?) {
         guard let lessonKey else { state.currentPage = nil; state.currentLesson = nil; return }
         state.currentLesson = lessonKey
+        if state.lastLessonKey != lessonKey, catalog.lesson(key: lessonKey) != nil { state.lastLessonKey = lessonKey }
         // index سالب = داخل الدرس بس مو على صفحة (الشروحات).
         guard let index, index >= 0 else { state.currentPage = nil; return }
         state.currentPage = CurrentPage(lessonKey: lessonKey, index: index)
@@ -608,6 +609,43 @@ public final class StateEngine {
         save()
     }
 
+    // MARK: - المفضلة والهدف اليومي (ما تغيّر القفل)
+
+    public func isFavorite(_ key: String) -> Bool { state.favorites?.contains(key) ?? false }
+
+    /// يضيف سؤال أو صفحة للمفضلة أو يشيلها. يرجع الحالة الجديدة.
+    @discardableResult
+    public func toggleFavorite(_ key: String) throws -> Bool {
+        var list = state.favorites ?? []
+        if let i = list.firstIndex(of: key) {
+            list.remove(at: i)
+            state.favorites = list
+            save()
+            return false
+        }
+        if FavoriteKey.isQuestion(key) {
+            guard question(forKey: key) != nil else { throw EngineError.unknownLesson }
+        } else if let page = FavoriteKey.splitPage(key) {
+            guard let ref = catalog.lesson(key: page.lesson), page.index < max(1, ref.lesson.pageCount) else { throw EngineError.unknownLesson }
+        } else {
+            throw EngineError.unknownLesson
+        }
+        guard list.count < 500 else { throw EngineError.notAllowedNow }
+        list.append(key)
+        state.favorites = list
+        save()
+        return true
+    }
+
+    /// nil يشيل الهدف.
+    public func setDailyGoal(_ goal: DailyGoal?) throws {
+        if let goal {
+            guard DailyGoal.range(goal.kind).contains(goal.target) else { throw EngineError.notAllowedNow }
+        }
+        state.dailyGoal = goal
+        save()
+    }
+
     // MARK: - الشخص الثاني
 
     public var pinLockedUntil: Date? {
@@ -773,8 +811,12 @@ public final class StateEngine {
         var archive = state.archive
         if let s = summary() { archive.append(s) }
         let wall = state.lastKnownWallClock
+        let favorites = state.favorites
+        let goal = state.dailyGoal
         state = CoreState()
         state.archive = archive
+        state.favorites = favorites
+        state.dailyGoal = goal
         state.lastKnownWallClock = wall
         sessions = [:]
         save()

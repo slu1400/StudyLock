@@ -85,6 +85,15 @@ final class GuardClient {
     func stats(todayOnly: Bool) -> StatsSnapshot { engine.stats(todayOnly: todayOnly) }
     func forecast() -> Forecast { engine.forecast() }
     func summary() -> PeriodSummary? { engine.summary() }
+    func isFavorite(_ key: String) -> Bool { engine.isFavorite(key) }
+    func dailyGoalProgress() -> DailyGoalProgress? { engine.dailyGoalProgress() }
+    func studyStreak() -> Int { engine.studyStreak() }
+    func readiness() -> [SubjectReadiness] { engine.readiness() }
+    func weeklySummary() -> WeeklySummary { engine.weeklySummary() }
+    func dailyPlan() -> DailyPlan? { engine.dailyPlan() }
+    func lessonReport(lessonKey: String) -> LessonReport? { engine.lessonReport(lessonKey: lessonKey) }
+    func lessonSecondsSpent(lessonKey: String) -> Double { engine.lessonSecondsSpent(lessonKey: lessonKey) }
+    func questions(for lessonKey: String) -> [Question] { engine.questions(for: lessonKey) }
 
     private var answerCache: [String: AnswerEntry] = [:]
     func correctAnswer(forKey key: String) -> AnswerEntry? {
@@ -209,6 +218,14 @@ final class GuardClient {
     func setQuestionExcluded(token: String, reportId: String, excluded: Bool) throws {
         if mode == .local { try engine.setQuestionExcluded(token: token, reportId: reportId, excluded: excluded) }
         else { try send(.setQuestionExcluded(token: token, reportId: reportId, excluded: excluded)) }
+    }
+
+    func toggleFavorite(_ key: String) throws {
+        if mode == .local { try engine.toggleFavorite(key) } else { try send(.toggleFavorite(key: key)) }
+    }
+
+    func setDailyGoal(_ goal: DailyGoal?) throws {
+        if mode == .local { try engine.setDailyGoal(goal) } else { try send(.setDailyGoal(goal)) }
     }
 
     func newPeriod() throws {

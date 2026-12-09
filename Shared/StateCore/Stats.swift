@@ -160,3 +160,288 @@ extension StateEngine {
         return .behind(lessonsPerDay: Double(remaining) / daysLeft)
     }
 }
+
+// MARK: - الهدف اليومي، السلسلة، الجاهزية، الملخص الأسبوعي، الخطة اليومية، تقييم الدرس
+
+public struct DailyGoalProgress: Hashable, Sendable {
+    public var goal: DailyGoal
+    /// دروس أو دقائق اليوم حسب نوع الهدف.
+    public var done: Int
+    public var fraction: Double
+    public var achieved: Bool
+}
+
+public struct SubjectReadiness: Hashable, Identifiable, Sendable {
+    public var id: String { subjectId }
+    public var subjectId: String
+    /// من ٠ إلى ١٠٠.
+    public var percent: Int
+    public var completion: Double
+    public var averageScore: Double?
+    public var studySeconds: Double
+    public var openMistakes: Int
+}
+
+public struct WeeklySummary: Hashable, Sendable {
+    public var studySeconds: Double
+    public var previousStudySeconds: Double
+    public var lessonsDone: Int
+    public var previousLessonsDone: Int
+    public var tests: Int
+    public var averageScore: Double?
+    public var activeDays: Int
+    /// مواد نسبة إنجازها أقل من باقي المواد بوضوح.
+    public var behindSubjects: [String]
+    /// دروس رسب فيها مرتين أو أكثر وما نجح فيها للحين.
+    public var weakLessons: [String]
+}
+
+public struct DailyPlan: Hashable, Sendable {
+    public var lessonsPerDay: Int
+    public var daysLeft: Int
+    public var remaining: Int
+    public var doneToday: Int
+    /// الدروس المقترحة لباقي اليوم، بالترتيب.
+    public var today: [String]
+}
+
+public enum LessonRating: String, Hashable, Sendable { case thorough, good, quick, notStarted }
+
+public struct LessonReport: Hashable, Sendable {
+    public var seconds: Double
+    public var pagesRead: Int
+    public var pageCount: Int
+    public var rating: LessonRating
+}
+
+extension StateEngine {
+    /// يوم يدخل في السلسلة لو ذاكرت فيه نص ساعة على الأقل.
+    public static let streakMinSeconds: Double = 30 * 60
+
+    private func dayKey(daysAgo i: Int) -> String {
+        DayMath.dayKey(now.addingTimeInterval(-Double(i) * 86400), timeZone: state.period?.timeZone ?? .current,
+                       dayStart: settings.dayStartOffsetSeconds)
+    }
+
+    public func dailyGoalProgress() -> DailyGoalProgress? {
+        guard let g = state.dailyGoal, g.target > 0 else { return nil }
+        let done: Int
+        switch g.kind {
+        case .lessons: done = state.completionsByDay[state.dayKey] ?? 0
+        case .minutes: done = Int(((state.studyByDay[state.dayKey] ?? 0) + state.pendingStatsSeconds) / 60)
+        }
+        let f = min(1, Double(done) / Double(g.target))
+        return DailyGoalProgress(goal: g, done: done, fraction: f, achieved: done >= g.target)
+    }
+
+    /// عدد أيام المذاكرة المتتالية. اليوم يدخل لو وصل الحد، وإذا ما وصل للحين السلسلة تحسب من أمس.
+    public func studyStreak() -> Int {
+        var count = 0
+        var i = (state.studyByDay[state.dayKey] ?? 0) >= Self.streakMinSeconds ? 0 : 1
+        var seen = Set<String>()
+        while i < 400 {
+            let key = dayKey(daysAgo: i)
+            if seen.contains(key) { i += 1; continue }
+            seen.insert(key)
+            guard (state.studyByDay[key] ?? 0) >= Self.streakMinSeconds else { break }
+            count += 1
+            i += 1
+        }
+        return count
+    }
+
+    /// الجاهزية لكل مادة: الإنجاز، وأفضل الدرجات (للمواد اللي فيها اختبارات)، والوقت، ناقص الأخطاء المفتوحة.
+    public func readiness() -> [SubjectReadiness] {
+        let lessons = selectedLessons
+        return catalog.subjects.compactMap { sub in
+            let mine = lessons.filter { LessonKey.subjectId($0) == sub.id }
+            guard !mine.isEmpty else { return nil }
+            let completion = Double(mine.filter(isComplete).count) / Double(mine.count)
+            let seconds = state.studyBySubject[sub.id] ?? 0
+            let perLesson: Double = sub.hasTests ? 40 * 60 : max(10, sub.minLessonMinutes ?? 15) * 60 * 1.5
+            let timeFactor = min(1, seconds / max(1, perLesson * Double(mine.count)))
+            let mistakes = state.mistakes.values.filter { LessonKey.subjectId($0.lessonKey) == sub.id }.count
+            var avg: Double?
+            let value: Double
+            if sub.hasTests {
+                let graded = mine.filter { state.progress[$0]?.status != .exempt }
+                let scores = graded.compactMap { state.progress[$0]?.bestScore }
+                avg = scores.isEmpty ? nil : scores.reduce(0, +) / Double(scores.count)
+                // الدروس اللي ما اختبرها تنحسب صفر في عامل الدرجات.
+                let scoreFactor = graded.isEmpty ? completion : graded.reduce(0.0) { $0 + (state.progress[$1]?.bestScore ?? 0) } / Double(graded.count) / 100
+                let penalty = min(0.15, Double(mistakes) * 0.01)
+                value = 0.5 * completion + 0.35 * scoreFactor + 0.15 * timeFactor - penalty
+            } else {
+                value = 0.8 * completion + 0.2 * timeFactor
+            }
+            let pct = Int((max(0, min(1, value)) * 100).rounded())
+            return SubjectReadiness(subjectId: sub.id, percent: pct, completion: completion, averageScore: avg,
+                                    studySeconds: seconds, openMistakes: mistakes)
+        }
+    }
+
+    /// آخر ٧ أيام (مع اليوم) مقارنة بالأسبوع اللي قبلها.
+    public func weeklySummary() -> WeeklySummary {
+        var thisKeys: [String] = [], prevKeys: [String] = []
+        for i in 0..<14 {
+            let k = dayKey(daysAgo: i)
+            if i < 7 { if !thisKeys.contains(k) { thisKeys.append(k) } } else if !thisKeys.contains(k), !prevKeys.contains(k) { prevKeys.append(k) }
+        }
+        func sum(_ keys: [String], _ d: [String: Double]) -> Double { keys.reduce(0) { $0 + (d[$1] ?? 0) } }
+        func sumI(_ keys: [String], _ d: [String: Int]) -> Int { keys.reduce(0) { $0 + (d[$1] ?? 0) } }
+        let weekStart = now.addingTimeInterval(-7 * 86400)
+        let tests = state.attempts.filter { $0.submitted && !$0.isReview && $0.startedAt >= weekStart }
+        let scores = tests.compactMap(\.score)
+        let lessons = selectedLessons
+        let overall = lessons.isEmpty ? 0 : Double(lessons.filter(isComplete).count) / Double(lessons.count)
+        let behind: [String] = catalog.subjects.compactMap { sub in
+            let mine = lessons.filter { LessonKey.subjectId($0) == sub.id }
+            guard !mine.isEmpty else { return nil }
+            let done = mine.filter(isComplete).count
+            guard done < mine.count else { return nil }
+            return Double(done) / Double(mine.count) < overall - 0.1 ? sub.id : nil
+        }
+        let weak = lessons.filter { (state.progress[$0]?.failedAttempts ?? 0) >= 2 && !isComplete($0) }
+        return WeeklySummary(studySeconds: sum(thisKeys, state.studyByDay), previousStudySeconds: sum(prevKeys, state.studyByDay),
+                             lessonsDone: sumI(thisKeys, state.completionsByDay), previousLessonsDone: sumI(prevKeys, state.completionsByDay),
+                             tests: tests.count, averageScore: scores.isEmpty ? nil : scores.reduce(0, +) / Double(scores.count),
+                             activeDays: thisKeys.filter { (state.studyByDay[$0] ?? 0) >= 15 * 60 }.count,
+                             behindSubjects: behind, weakLessons: weak)
+    }
+
+    /// خطة مقترحة (مو إلزامية): الدروس الباقية موزعة على الأيام الباقية، ودروس اليوم موزعة على المواد.
+    public func dailyPlan() -> DailyPlan? {
+        guard let p = state.period else { return nil }
+        let remainingKeys = selectedLessons.filter { !isComplete($0) }
+        let doneToday = state.completionsByDay[state.dayKey] ?? 0
+        let tz = p.timeZone
+        let todayStart = DayMath.nextDayStart(after: now, timeZone: tz, dayStart: settings.dayStartOffsetSeconds).addingTimeInterval(-86400)
+        let daysLeft = max(1, Int(ceil(p.deadline.timeIntervalSince(todayStart) / 86400)))
+        let perDay = Int(ceil(Double(remainingKeys.count + doneToday) / Double(daysLeft)))
+        let leftToday = max(0, min(remainingKeys.count, perDay - doneToday))
+        var picks: [String] = []
+        if leftToday > 0 {
+            let order = catalog.allLessons.map(\.key).filter { remainingKeys.contains($0) }
+            var pools = Dictionary(grouping: order, by: LessonKey.subjectId)
+            let subjectOrder = catalog.subjects.map(\.id)
+            var taken: [String: Int] = [:]
+            if let first = suggestedLesson(), order.contains(first) {
+                picks.append(first)
+                pools[LessonKey.subjectId(first)]?.removeAll { $0 == first }
+                taken[LessonKey.subjectId(first), default: 0] += 1
+            }
+            func score(_ id: String) -> Double { Double(pools[id]?.count ?? 0) / Double(1 + (taken[id] ?? 0)) }
+            while picks.count < leftToday {
+                // المادة اللي باقي فيها أكثر نسبةً للي أخذناه منها اليوم، وعند التعادل اللي أخذنا منها أقل.
+                let candidates = subjectOrder.filter { !(pools[$0] ?? []).isEmpty }
+                let best = candidates.min { a, b in
+                    let sa = score(a), sb = score(b)
+                    if sa != sb { return sa > sb }
+                    let ta = taken[a] ?? 0, tb = taken[b] ?? 0
+                    if ta != tb { return ta < tb }
+                    return (subjectOrder.firstIndex(of: a) ?? 0) < (subjectOrder.firstIndex(of: b) ?? 0)
+                }
+                guard let sid = best, let k = pools[sid]?.first else { break }
+                pools[sid]?.removeFirst()
+                taken[sid, default: 0] += 1
+                picks.append(k)
+            }
+        }
+        return DailyPlan(lessonsPerDay: perDay, daysLeft: daysLeft, remaining: remainingKeys.count, doneToday: doneToday, today: picks)
+    }
+
+    /// تقييم الدرس: الوقت فيه والصفحات المقروءة.
+    public func lessonReport(lessonKey: String) -> LessonReport? {
+        guard let ref = catalog.lesson(key: lessonKey) else { return nil }
+        let seconds = lessonSecondsSpent(lessonKey: lessonKey)
+        let count = ref.lesson.pageCount
+        let read = (state.pageSeconds[lessonKey] ?? [:]).values.filter { $0 >= settings.secondsPerPage }.count
+        let rating: LessonRating
+        if seconds < 60 && read == 0 { rating = .notStarted }
+        else {
+            let readFraction = count == 0 ? 1 : Double(min(read, count)) / Double(count)
+            let perPage = seconds / Double(max(1, count))
+            if readFraction >= 0.8 && perPage >= 60 { rating = .thorough }
+            else if readFraction < 0.5 || perPage < 25 { rating = .quick }
+            else { rating = .good }
+        }
+        return LessonReport(seconds: seconds, pagesRead: min(read, count), pageCount: count, rating: rating)
+    }
+}
+
+// MARK: - البحث بالعربي
+
+public enum ArabicSearch {
+    /// يشيل التشكيل والتطويل، ويوحّد الهمزات والتاء المربوطة والألف المقصورة، والأرقام الهندية.
+    public static func normalize(_ s: String) -> String {
+        var out = String.UnicodeScalarView()
+        var lastSpace = true
+        for u in s.unicodeScalars {
+            switch u.value {
+            case 0x064B...0x065F, 0x0670, 0x0640, 0x06D6...0x06ED, 0x0621: continue
+            case 0x0622, 0x0623, 0x0625, 0x0671: out.append("ا"); lastSpace = false
+            case 0x0624: out.append("و"); lastSpace = false
+            case 0x0626, 0x0649: out.append("ي"); lastSpace = false
+            case 0x0629: out.append("ه"); lastSpace = false
+            case 0x0660...0x0669: out.append(Unicode.Scalar(u.value - 0x0660 + 0x30)!); lastSpace = false
+            default:
+                if CharacterSet.whitespacesAndNewlines.contains(u) || CharacterSet.punctuationCharacters.contains(u) {
+                    if !lastSpace { out.append(" "); lastSpace = true }
+                } else {
+                    out.append(u); lastSpace = false
+                }
+            }
+        }
+        return String(out).lowercased().trimmingCharacters(in: .whitespaces)
+    }
+
+    public static func tokens(_ query: String) -> [String] {
+        normalize(query).split(separator: " ").map(String.init).filter { !$0.isEmpty }
+    }
+}
+
+public struct SearchHit: Hashable, Identifiable, Sendable {
+    public enum Kind: String, Hashable, Sendable { case lesson, question }
+    public var id: String { key }
+    public var kind: Kind
+    /// مفتاح الدرس أو مفتاح السؤال.
+    public var key: String
+    public var lessonKey: String
+    public var title: String
+    public var page: Int?
+}
+
+/// فهرس بحث في عناوين الدروس ونصوص الأسئلة (بدون الإجابات). ينبني مرة وحدة.
+public final class SearchIndex: @unchecked Sendable {
+    private let entries: [(hit: SearchHit, norm: String)]
+
+    public init(catalog: ContentCatalog, lessons: [String], questions: (String) -> [Question]) {
+        var list: [(SearchHit, String)] = []
+        let wanted = Set(lessons)
+        for ref in catalog.allLessons where wanted.contains(ref.key) {
+            let text = "\(ref.lesson.title) \(ref.unit.title) \(ref.subject.name)"
+            list.append((SearchHit(kind: .lesson, key: ref.key, lessonKey: ref.key, title: ref.lesson.title, page: nil), ArabicSearch.normalize(text)))
+        }
+        for ref in catalog.allLessons where wanted.contains(ref.key) && ref.subject.hasTests {
+            for q in questions(ref.key) {
+                let text = ([q.text] + (q.choices ?? []).map(\.text)).joined(separator: " ")
+                list.append((SearchHit(kind: .question, key: LessonKey.question(ref.key, q.id), lessonKey: ref.key, title: q.text, page: q.page),
+                             ArabicSearch.normalize(text)))
+            }
+        }
+        entries = list
+    }
+
+    public var count: Int { entries.count }
+
+    public func search(_ query: String, limit: Int = 60) -> [SearchHit] {
+        let t = ArabicSearch.tokens(query)
+        guard !t.isEmpty else { return [] }
+        var out: [SearchHit] = []
+        for e in entries where t.allSatisfy({ e.norm.contains($0) }) {
+            out.append(e.hit)
+            if out.count >= limit { break }
+        }
+        return out
+    }
+}

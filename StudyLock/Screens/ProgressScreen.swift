@@ -3,9 +3,10 @@ import SwiftUI
 /// تقدمي: المواد والإحصائيات.
 struct ProgressScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var section = 0
+    private var section: Int { model.progressSection }
 
     var body: some View {
+        @Bindable var model = model
         VStack(spacing: 16) {
             HStack(alignment: .bottom, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -14,7 +15,7 @@ struct ProgressScreen: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 10) {
-                    Segmented(options: [(0, "المواد"), (1, "الإحصائيات")], selection: $section)
+                    Segmented(options: [(0, "المواد"), (1, "الإحصائيات")], selection: $model.progressSection)
                     if section == 0 {
                         if model.editingProgress {
                             Button("إلغاء") { model.pendingExempt = [:]; model.editingProgress = false }
@@ -188,6 +189,10 @@ struct StatsView: View {
                                  note: "\(AR.n(s.goalsAchieved)) من \(AR.n(s.goalsTotal))", icon: "checkmark.seal", tint: SubjectStyle.chemistry).reveal(0.16)
                     }
                     HStack(alignment: .top, spacing: 14) {
+                        readinessCard().frame(maxWidth: .infinity)
+                        weeklyCard().frame(maxWidth: .infinity)
+                    }
+                    HStack(alignment: .top, spacing: 14) {
                         dailyChart(s).frame(maxWidth: .infinity).layoutPriority(1.4)
                         forecastCard(s).frame(maxWidth: .infinity)
                     }
@@ -338,6 +343,127 @@ struct StatsView: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .mojCard()
+    }
+
+    /// توقع الجاهزية لكل مادة (الإنجاز، أفضل الدرجات، الوقت، والأخطاء المفتوحة).
+    private func readinessCard() -> some View {
+        let list = model.core?.readiness() ?? []
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                cardTitle("جاهزيتك لكل مادة")
+                Spacer()
+                Text("من الإنجاز والدرجات والوقت").mojText(13, .regular, Moj.muted)
+            }
+            ForEach(list) { r in
+                let t = SubjectStyle.tint(r.subjectId)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        SubjectIcon(subjectId: r.subjectId, size: 24)
+                        Text(model.catalog?.subject(id: r.subjectId)?.name ?? r.subjectId).mojText(14, .medium)
+                        Text(readinessWord(r.percent)).mojText(13, .regular, Moj.muted)
+                        Spacer()
+                        Text(AR.percent(Double(r.percent))).mojDisplay(18, .semibold, t.text)
+                    }
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Moj.track)
+                            Capsule().fill(t.solid).frame(width: max(4, g.size.width * Double(r.percent) / 100 * (grown ? 1 : 0)))
+                                .animation(Motion.slowSpring, value: grown)
+                        }
+                    }
+                    .frame(height: 8)
+                    Text(readinessNote(r)).mojText(13, .regular, Moj.muted).lineLimit(1)
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .mojCard()
+    }
+
+    private func readinessWord(_ p: Int) -> String {
+        switch p {
+        case 85...: return "جاهز"
+        case 60..<85: return "قريب"
+        case 30..<60: return "في الطريق"
+        default: return "بداية"
+        }
+    }
+
+    private func readinessNote(_ r: SubjectReadiness) -> String {
+        var parts = ["أنجزت \(AR.percent(r.completion * 100))"]
+        if let a = r.averageScore { parts.append("متوسط درجاتك \(AR.percent(a))") }
+        parts.append("وقتك \(AR.duration(r.studySeconds))")
+        if r.openMistakes > 0 { parts.append("\(AR.n(r.openMistakes)) خطأ مفتوح") }
+        return parts.joined(separator: "، ")
+    }
+
+    /// الملخص الأسبوعي: آخر ٧ أيام مقارنة باللي قبلها، وما تأخرت فيه.
+    private func weeklyCard() -> some View {
+        let w = model.core?.weeklySummary()
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                cardTitle("ملخص الأسبوع")
+                Spacer()
+                Text("آخر ٧ أيام").mojText(13, .regular, Moj.muted)
+            }
+            if let w {
+                HStack(spacing: 10) {
+                    weekStat("المذاكرة", AR.duration(w.studySeconds), delta(w.studySeconds / 3600, w.previousStudySeconds / 3600, unit: "س"))
+                    weekStat("الدروس", AR.n(w.lessonsDone), delta(Double(w.lessonsDone), Double(w.previousLessonsDone), unit: ""))
+                    weekStat("أيام المذاكرة", "\(AR.n(w.activeDays)) من ٧", nil)
+                }
+                Text(w.tests == 0 ? "ما اختبرت هذا الأسبوع" :
+                        "اختبرت \(AR.n(w.tests)) مرة" + (w.averageScore.map { "، ومتوسطك \(AR.percent($0))" } ?? ""))
+                    .mojText(14, .regular, Moj.inkSecondary)
+                let behind = w.behindSubjects.compactMap { model.catalog?.subject(id: $0)?.name }
+                if behind.isEmpty && w.weakLessons.isEmpty {
+                    Label("ما فيه مادة متأخرة عن الباقي", systemImage: "checkmark.seal").mojText(14, .regular, Moj.tealText)
+                } else {
+                    if !behind.isEmpty {
+                        Label("تأخرت في: " + behind.joined(separator: "، "), systemImage: "exclamationmark.circle")
+                            .mojText(14, .regular, Moj.mistakeText)
+                    }
+                    ForEach(w.weakLessons.prefix(3), id: \.self) { k in
+                        Button { model.open(lessonKey: k) } label: {
+                            HStack {
+                                Text(model.catalog?.lesson(key: k)?.lesson.title ?? k).mojText(13.5).lineLimit(1)
+                                Spacer()
+                                Text("رسبت فيه مرتين، ارجع له").mojText(13, .regular, Moj.mistakeText)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Moj.surfaceSoft))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .mojCard()
+    }
+
+    private func weekStat(_ title: String, _ value: String, _ delta: (String, Bool)?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).mojText(13, .regular, Moj.muted)
+            Text(value).mojDisplay(22, .semibold).lineLimit(1).minimumScaleFactor(0.7)
+            if let delta {
+                Text(delta.0).mojText(13, .regular, delta.1 ? Moj.tealText : Moj.mistakeText).lineLimit(1)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Moj.surfaceSoft))
+    }
+
+    /// الفرق عن الأسبوع اللي قبله.
+    private func delta(_ now: Double, _ before: Double, unit: String) -> (String, Bool)? {
+        let d = now - before
+        guard abs(d) >= 0.1 else { return before > 0 ? ("نفس الأسبوع اللي قبله", true) : nil }
+        let v = unit.isEmpty ? AR.n(Int(abs(d).rounded())) : AR.digits(String(format: "%.1f", abs(d))).replacingOccurrences(of: ".", with: "٫") + " " + unit
+        return (d > 0 ? "أكثر بـ\(v)" : "أقل بـ\(v)", d > 0)
     }
 
     private func hourText(_ h: Int) -> String {

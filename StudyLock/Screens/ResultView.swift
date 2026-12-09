@@ -8,75 +8,139 @@ struct ResultView: View {
     }
 
     private func content(_ r: TestResult) -> some View {
-        let lessonKey = r.lessonKey
-        let ref = lessonKey.flatMap { model.catalog?.lesson(key: $0) }
-        let passed = r.isReview || r.passed
-        return ScrollView {
-            VStack(spacing: 24) {
-                ZStack {
-                    if passed && !r.isReview {
-                        Circle().fill(Moj.mint).frame(width: 230, height: 230).reveal()
-                    }
-                    VStack(spacing: 0) {
-                        CountUp(target: r.score, suffix: "٪", duration: 1.8)
-                            .font(MojFont.display(110, .bold))
-                            .foregroundStyle(passed ? Moj.tealDeep : Moj.ink)
-                        Text("\(AR.n(r.correctCount)) من \(AR.n(r.total)) صح").mojText(16, .regular, Moj.muted)
-                    }
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                ResultWater(fraction: r.isReview || r.passed ? 0.40 : 0.22)
+                Group {
+                    if r.isReview { review(r, geo.size) }
+                    else if r.passed { pass(r, geo.size) }
+                    else { fail(r) }
                 }
-                .padding(.top, 20)
-
-                VStack(spacing: 8) {
-                    Text(headline(r)).mojDisplay(42, .bold).multilineTextAlignment(.center)
-                    Text(subline(r)).mojText(17, .regular, Moj.inkSecondary).multilineTextAlignment(.center)
-                }
-                .reveal(0.1)
-
-                HStack(spacing: 12) {
-                    if r.isReview {
-                        Button("رجوع للمذاكرة") { close() }.buttonStyle(.moj(.primary, height: 52))
-                    } else if r.passed {
-                        if let next = nextLesson(after: lessonKey) {
-                            Button("الدرس التالي") { close(); model.open(lessonKey: next) }.buttonStyle(.moj(.teal, height: 52))
-                        } else {
-                            Button("رجوع للمادة") { close() }.buttonStyle(.moj(.teal, height: 52))
-                        }
-                        Button("أعد الاختبار") { retake(lessonKey) }.buttonStyle(.moj(.outline, height: 52))
-                    } else {
-                        Button("أعد الاختبار") { retake(lessonKey) }.buttonStyle(.moj(.primary, height: 52))
-                        Button("ارجع للدرس") { close(); if let k = lessonKey { model.open(lessonKey: k) } }.buttonStyle(.moj(.outline, height: 52))
-                    }
-                }
-                .reveal(0.16)
-
-                if !r.wrong.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("الأسئلة الغلط").mojDisplay(26, .semibold)
-                        ForEach(r.wrong) { w in WrongCard(item: w, subject: ref?.subject) }
-                    }
-                    .frame(maxWidth: 860, alignment: .leading)
-                    .reveal(0.22)
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity)
-            .padding(40)
         }
     }
 
-    private func headline(_ r: TestResult) -> String {
-        if r.isReview { return "خلصت المراجعة" }
-        if r.passed { return r.wasAlreadyPassed ? "نجحت مرة ثانية" : "نجحت" }
-        if r.wasAlreadyPassed { return "الدرس باقي ناجح" }
-        return "تحتاج أكثر من \(AR.percent(model.settings.passAbovePercent))"
+    private func lessonName(_ r: TestResult) -> String {
+        r.lessonKey.flatMap { model.catalog?.lesson(key: $0)?.lesson.title } ?? ""
     }
 
-    private func subline(_ r: TestResult) -> String {
-        if r.isReview {
-            return "طلع من «أخطائي» \(AR.n(r.reviewCleared)) \(r.reviewCleared == 1 ? "سؤال" : "أسئلة")، وباقي \(AR.n(r.reviewRemaining))."
+    private func correctLine(_ r: TestResult) -> String {
+        "\(AR.n(r.correctCount)) من \(AR.n(r.total)) إجابة صحيحة"
+    }
+
+    private func savedLine(_ r: TestResult) -> String? {
+        let n = r.wrong.count
+        if n == 0 { return nil }
+        if n == 1 { return "سؤال واحد انحفظ في «أخطائي»" }
+        if n == 2 { return "سؤالين انحفظوا في «أخطائي»" }
+        return "\(AR.n(n)) \(n <= 10 ? "أسئلة" : "سؤال") انحفظت في «أخطائي»"
+    }
+
+    private func pass(_ r: TestResult, _ size: CGSize) -> some View {
+        let next = nextLesson(after: r.lessonKey)
+        return VStack(spacing: 10) {
+            CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(120, .bold)).foregroundStyle(Moj.ink).reveal()
+            Text(correctLine(r) + (lessonName(r).isEmpty ? "" : "، \(lessonName(r))")).mojText(16, .regular, Moj.inkSecondary).reveal(0.4)
+            if let b = r.bestScore, r.wasAlreadyPassed {
+                Text("أفضل درجة لك \(AR.n(Int(b.rounded())))٪، وتبقى محسوبة").mojText(13.5, .regular, Moj.inkSecondary)
+                    .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(Moj.surface)).reveal(0.5)
+            } else {
+                Text("الدرس انحسب، كمّل على راحتك").mojText(13.5, .regular, Moj.inkSecondary)
+                    .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(Moj.surface)).reveal(0.5)
+            }
+            Spacer(minLength: 0)
+            Text(r.wasAlreadyPassed ? "نجحت مرة ثانية" : "نجحت في الدرس").mojDisplay(38, .bold, .white).reveal(0.9)
+            if let saved = savedLine(r) {
+                Text(saved).mojText(14, .regular, .white)
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                    .background(Capsule().fill(Color.black.opacity(0.18))).reveal(1.0)
+            }
+            HStack(spacing: 10) {
+                Button("أعد الاختبار") { retake(r.lessonKey) }.buttonStyle(OnWaterStyle(solid: false))
+                Button(next != nil ? "الدرس التالي" : "رجوع للمادة") {
+                    close()
+                    if let next { model.open(lessonKey: next) }
+                }
+                .buttonStyle(OnWaterStyle(solid: true))
+                .keyboardShortcut(.defaultAction)
+            }
+            .reveal(1.1)
+            .padding(.bottom, size.height * 0.09)
         }
-        if r.wasAlreadyPassed, let b = r.bestScore { return "أفضل درجة لك \(AR.percent(b)) تبقى محسوبة." }
-        if r.passed { return "الدرس انحسب. كمّل على راحتك." }
-        return "راجع الأسئلة الغلط تحت، وارجع للدرس أو أعد الاختبار متى ما تبي."
+        .padding(.top, size.height * 0.07)
+    }
+
+    private func review(_ r: TestResult, _ size: CGSize) -> some View {
+        let back = r.total - r.correctCount
+        let headline: String = {
+            let c = r.correctCount
+            let a = c == 0 ? "ولا سؤال قرب يطلع" : c == 1 ? "سؤال قرب يطلع" : c == 2 ? "سؤالين قربوا يطلعون" : "\(AR.n(c)) أسئلة قربت تطلع"
+            if back == 0 { return a }
+            let b = back == 1 ? "وسؤال رجع للبداية" : back == 2 ? "وسؤالين رجعوا للبداية" : "و\(AR.n(back)) أسئلة رجعت للبداية"
+            return a + "، " + b
+        }()
+        return VStack(spacing: 10) {
+            (Text(AR.n(r.correctCount)) + Text(" من \(AR.n(r.total))")).font(MojFont.display(110, .bold)).foregroundStyle(Moj.ink).reveal()
+            Text("اختبار مراجعة من «أخطائي»").mojText(16, .regular, Moj.inkSecondary).reveal(0.4)
+            Spacer(minLength: 0)
+            Text(headline).mojDisplay(34, .bold, .white).multilineTextAlignment(.center).reveal(0.9)
+            Text("السؤال يطلع من «أخطائي» بعد \(AR.n(model.settings.reviewCorrectToClear)) إجابات صح في مواعيدها")
+                .mojText(14, .regular, .white)
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Capsule().fill(Color.black.opacity(0.18))).reveal(1.0)
+            Button("رجوع لأخطائي") { close(); model.select(tab: .mistakes) }
+                .buttonStyle(OnWaterStyle(solid: true))
+                .keyboardShortcut(.defaultAction)
+                .reveal(1.1)
+                .padding(.bottom, size.height * 0.09)
+        }
+        .padding(.top, size.height * 0.08)
+    }
+
+    private func fail(_ r: TestResult) -> some View {
+        let pass = model.settings.passAbovePercent
+        let need = min(r.total, Int(floor(Double(r.total) * pass / 100)) + 1)
+        return HStack(alignment: .center, spacing: 28) {
+            VStack(spacing: 10) {
+                CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(110, .bold)).foregroundStyle(Moj.ink)
+                Text(correctLine(r)).mojText(16, .regular, Moj.inkSecondary)
+                Text(r.wasAlreadyPassed ? "الدرس باقي ناجح" : "تحتاج أكثر من \(AR.n(Int(pass)))٪").mojDisplay(26, .bold).padding(.top, 8)
+                Text(r.wasAlreadyPassed
+                     ? "أفضل درجة لك \(AR.n(Int((r.bestScore ?? 0).rounded())))٪ تبقى محسوبة. راجع الأسئلة هنا متى ما تبي"
+                     : "يعني \(AR.n(need)) من \(AR.n(r.total)). راجع الأسئلة هنا، وارجع للدرس أو أعد الاختبار في أي وقت")
+                    .mojText(14.5, .regular, Moj.muted)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button("ارجع للدرس") { close(); if let k = r.lessonKey { model.open(lessonKey: k) } }
+                        .buttonStyle(CardPillStyle(size: 15.5))
+                    Button("أعد الاختبار") { retake(r.lessonKey) }
+                        .buttonStyle(CTAStyle())
+                        .keyboardShortcut(.defaultAction)
+                }
+                .padding(.top, 10)
+            }
+            .frame(width: 320)
+            .reveal()
+            if !r.wrong.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("الأسئلة اللي غلطت فيها (\(AR.n(r.wrong.count)))").mojDisplay(20, .bold)
+                        ForEach(r.wrong) { w in
+                            WrongCard(item: w, number: nil)
+                        }
+                    }
+                    .padding(20)
+                }
+                .scrollIndicators(.never)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .mojCard()
+                .reveal(0.2)
+            }
+        }
+        .padding(.horizontal, 40).padding(.top, 24).padding(.bottom, 30)
     }
 
     private func nextLesson(after key: String?) -> String? {
@@ -99,24 +163,32 @@ struct ResultView: View {
 struct WrongCard: View {
     @Environment(AppModel.self) private var model
     let item: WrongItem
-    let subject: Subject?
+    var number: Int?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(item.question.text).mojText(17, .medium)
-            HStack(alignment: .top, spacing: 12) {
-                answerBox(title: "إجابتك", text: answerText(item.yourAnswer), fill: Moj.mistakeBg, color: Moj.mistakeText)
-                answerBox(title: "الصح", text: answerText(item.correct), fill: Moj.mint, color: Moj.tealDeep)
-            }
-            if let e = item.explanation, !e.isEmpty { Text(e).mojText(15, .regular, Moj.inkSecondary) }
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                if let p = item.question.page { Text("صفحة \(AR.n(p))").mojText(13, .medium, Moj.muted) }
+                if let number { Text("سؤال \(AR.n(number))").mojText(13, .regular, Moj.muted) }
                 Spacer()
-                Button("بلّغ عن السؤال") { model.reportingQuestion = item.key }.buttonStyle(.moj(.ghost, size: 13, height: 36))
+                if let p = item.question.page { Text("صفحة \(AR.n(p))").mojText(13, .regular, Moj.muted) }
+            }
+            Text(item.question.text).mojText(15).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+            Text("إجابتك: \(answerText(item.yourAnswer))").mojText(14, .regular, Moj.mistakeText)
+            Text("الصح: \(answerText(item.correct))").mojText(14, .regular, Moj.tealText)
+            if let e = item.explanation, !e.isEmpty {
+                Text(e).mojText(13.5, .regular, Moj.inkSecondary).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button { model.reportingQuestion = item.key } label: {
+                    Text("بلّغ عن السؤال").mojText(13, .regular, Moj.muted).padding(.vertical, 4).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .padding(22)
-        .mojCard(radius: 24)
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Moj.surfaceSoft))
     }
 
     private func answerText(_ v: AnswerValue?) -> String {
@@ -126,15 +198,51 @@ struct WrongCard: View {
         case .choice(let id): return item.question.choices?.first { $0.id == id }?.text ?? id
         }
     }
+}
 
-    private func answerBox(title: String, text: String, fill: Color, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).mojText(13, .medium, color)
-            Text(text).mojText(15, .semibold, color)
+/// الماء في شاشة النتيجة: يطلع من تحت مع موج وفقاعات.
+struct ResultWater: View {
+    var fraction: CGFloat
+    @State private var shown: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { g in
+            let h = g.size.height * shown
+            ZStack(alignment: .top) {
+                WaveLayer(color: Moj.foam, amplitude: 9, baseline: 0.45, period: 12, reversed: true, wavelength: 400)
+                    .frame(height: 70).offset(y: -30)
+                WaveLayer(color: Moj.teal, amplitude: 9, baseline: 0.45, period: 7, wavelength: 400)
+                    .frame(height: 70).offset(y: -20)
+                Rectangle().fill(Moj.tealButton).padding(.top, 22)
+                Bubbles().frame(height: max(0, h - 20)).offset(y: 20)
+            }
+            .frame(height: h)
+            .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 18).fill(fill))
+        .environment(\.mojAmbient, true)
+        .environment(\.layoutDirection, .leftToRight)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onAppear {
+            if reduceMotion { shown = fraction } else { withAnimation(Motion.out(1.8)) { shown = fraction } }
+        }
+    }
+}
+
+/// أزرار فوق الماء: أبيض مصمت أو بحد أبيض.
+struct OnWaterStyle: ButtonStyle {
+    var solid: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(solid ? MojFont.display(19, .semibold) : MojFont.text(16))
+            .foregroundStyle(solid ? Color(nsColor: NSColor(hex: 0x0B2E33)) : .white)
+            .padding(.horizontal, solid ? 32 : 26).frame(height: solid ? 56 : 54)
+            .background(Capsule().fill(solid ? Color.white : Color.clear))
+            .overlay(Capsule().strokeBorder(solid ? Color.clear : Color.white.opacity(0.75), lineWidth: 1.5))
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(Motion.out(0.3), value: configuration.isPressed)
     }
 }
 

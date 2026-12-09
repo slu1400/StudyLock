@@ -11,7 +11,7 @@ struct ResultView: View {
         let tint = r.isReview ? MojTint.brand : SubjectStyle.tint(r.lessonKey.map(LessonKey.subjectId))
         return GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                ResultWater(fraction: r.isReview || r.passed ? 0.40 : 0.22, tint: tint)
+                ResultWater(fraction: r.isPractice == true ? 0.22 : (r.isReview || r.passed ? 0.40 : 0.22), tint: tint)
                 if r.passed && !r.isReview {
                     Droplets(tint: tint)
                         .frame(height: geo.size.height * 0.6)

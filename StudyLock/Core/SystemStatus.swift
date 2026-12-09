@@ -4,6 +4,7 @@ import CoreWLAN
 import CoreAudio
 import AudioToolbox
 import CoreLocation
+import IOBluetooth
 import Observation
 
 /// الساعة والبطارية والواي فاي والصوت، لأن شريط النظام مخفي وقت القفل.
@@ -208,6 +209,7 @@ struct StatusCluster: View {
     @State private var status = SystemStatus.shared
     @State private var showWiFi = false
     @State private var showSound = false
+    @State private var showBT = false
 
     var body: some View {
         let layout = vertical ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 0))
@@ -235,6 +237,14 @@ struct StatusCluster: View {
                 .help("الصوت")
                 .accessibilityLabel("الصوت")
                 .popover(isPresented: $showSound, arrowEdge: .trailing) { SoundPopover().environment(\.layoutDirection, .rightToLeft) }
+                Button { showBT.toggle() } label: {
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .frame(width: 34, height: 34).contentShape(Circle())
+                }
+                .buttonStyle(PressScale())
+                .help("البلوتوث")
+                .accessibilityLabel("البلوتوث")
+                .popover(isPresented: $showBT, arrowEdge: .trailing) { BluetoothPopover().environment(\.layoutDirection, .rightToLeft) }
                 if let b = status.batteryPercent {
                     HStack(spacing: 4) {
                         Image(systemName: batteryIcon(b)).font(.system(size: 15, weight: .regular))
@@ -342,5 +352,105 @@ struct SoundPopover: View {
         }
         .padding(16)
         .frame(width: 300)
+    }
+}
+
+// MARK: - البلوتوث
+
+/// الأجهزة المقترنة (سماعات، فأرة، كيبورد): اتصال وفصل من داخل القفل، لأن إعدادات النظام مقفلة.
+@MainActor @Observable
+final class BluetoothStatus {
+    static let shared = BluetoothStatus()
+
+    struct Device: Identifiable, Hashable {
+        let id: String
+        let name: String
+        let connected: Bool
+        let icon: String
+    }
+
+    var powered = false
+    var devices: [Device] = []
+    var busy: String?
+    var error: String?
+
+    func refresh() {
+        powered = IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON
+        let paired = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? []
+        devices = paired.map { d in
+            Device(id: d.addressString ?? UUID().uuidString, name: d.name ?? d.addressString ?? "جهاز",
+                   connected: d.isConnected(), icon: Self.icon(d))
+        }
+        .sorted { ($0.connected ? 0 : 1, $0.name) < ($1.connected ? 0 : 1, $1.name) }
+    }
+
+    func toggle(_ dev: Device) {
+        guard let d = IOBluetoothDevice(addressString: dev.id) else { return }
+        busy = dev.id
+        error = nil
+        Task.detached {
+            let r: IOReturn = dev.connected ? d.closeConnection() : d.openConnection()
+            await MainActor.run {
+                self.busy = nil
+                if r != kIOReturnSuccess { self.error = dev.connected ? "ما قدرنا نفصل \(dev.name)" : "ما قدرنا نوصل \(dev.name). تأكد إنه شغال وقريب." }
+                self.refresh()
+            }
+        }
+    }
+
+    private static func icon(_ d: IOBluetoothDevice) -> String {
+        let n = (d.name ?? "").lowercased()
+        if n.contains("airpods") || n.contains("buds") || n.contains("headphone") || n.contains("سماع") { return "headphones" }
+        if n.contains("mouse") || n.contains("ماوس") || n.contains("فأرة") { return "computermouse" }
+        if n.contains("keyboard") || n.contains("كيبورد") { return "keyboard" }
+        if n.contains("trackpad") { return "rectangle.and.hand.point.up.left" }
+        if n.contains("speaker") || n.contains("سبيكر") { return "hifispeaker" }
+        return "dot.radiowaves.left.and.right"
+    }
+}
+
+struct BluetoothPopover: View {
+    @State private var bt = BluetoothStatus.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("البلوتوث").mojText(16, .semibold)
+                Spacer()
+                Text(bt.powered ? "شغال" : "مطفي").mojText(13, .regular, bt.powered ? Moj.tealText : Moj.muted)
+            }
+            Divider()
+            if !bt.powered {
+                Text("البلوتوث مطفي. شغّله من حساب المدير قبل القفل.").mojText(13, .regular, Moj.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if bt.devices.isEmpty {
+                Text("ما فيه أجهزة مقترنة. الاقتران الأول يكون من إعدادات النظام قبل القفل.").mojText(13, .regular, Moj.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("الأجهزة المقترنة").mojText(13, .medium, Moj.muted)
+                ForEach(bt.devices) { d in
+                    Button { bt.toggle(d) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: d.icon).frame(width: 22).foregroundStyle(d.connected ? Moj.tealText : Moj.muted)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(d.name).mojText(14).lineLimit(1)
+                                Text(d.connected ? "متصل" : "غير متصل").mojText(12.5, .regular, d.connected ? Moj.tealText : Moj.muted)
+                            }
+                            Spacer()
+                            if bt.busy == d.id { ProgressView().controlSize(.small) }
+                            else { Text(d.connected ? "افصل" : "وصّل").mojText(13, .medium, Moj.tealText) }
+                        }
+                        .padding(.vertical, 6).padding(.horizontal, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(bt.busy != nil)
+                }
+            }
+            if let e = bt.error { Text(e).mojText(13, .regular, Moj.danger).fixedSize(horizontal: false, vertical: true) }
+        }
+        .padding(16)
+        .frame(width: 300)
+        .onAppear { bt.refresh() }
     }
 }

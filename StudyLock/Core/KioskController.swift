@@ -75,6 +75,8 @@ final class KioskController {
         let m = desiredMode
         // نافذة الرقم السري مستثناة من تسجيل الشاشة.
         mainWindow.sharingType = model.showGuardian ? .none : .readOnly
+        let inset: CGFloat = m == .locked ? (mainWindow.screen ?? NSScreen.main)?.safeAreaInsets.top ?? 0 : (m == .normal || m == .awayGuardian ? 28 : 0)
+        if model.topInset != inset { model.topInset = inset }
         guard force || m != mode else { return }
         mode = m
         switch m {

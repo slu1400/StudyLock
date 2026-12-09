@@ -284,6 +284,7 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header.reveal()
+                if let c = model.state.carryOver, !c.seen { carryOverCard(c).transition(.move(edge: .top).combined(with: .opacity)) }
                 HStack(alignment: .top, spacing: 14) {
                     resumeCard.frame(maxWidth: .infinity).reveal(0.05)
                     nextCard.frame(maxWidth: .infinity).reveal(0.08)
@@ -297,6 +298,25 @@ struct TodayView: View {
             .padding(4)
         }
         .scrollIndicators(.never)
+    }
+
+    /// تنبيه: دروس أمس اللي ما خلصت انقسمت على الأيام الجاية.
+    private func carryOverCard(_ c: CarryOver) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "calendar.badge.clock").font(.system(size: 20)).foregroundStyle(Moj.sandText)
+                .frame(width: 44, height: 44).background(Circle().fill(Moj.surface))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("أمس باقي عليك \(AR.lessonsWord(c.missed))").mojText(15.5, .semibold, Moj.sandText)
+                Text("قسمناها على الأيام الجاية، صار المطلوب \(AR.lessonsWord(c.newPerDay)) باليوم. خطة اليوم تحت محدّثة.")
+                    .mojText(14, .regular, Moj.sandText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("تمام") { withAnimation(Motion.out(0.4)) { model.markCarryOverSeen() } }
+                .buttonStyle(.moj(.sand, size: 14, height: 40))
+        }
+        .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.sand))
     }
 
     private func cardTitle(_ t: String, icon: String) -> some View {
@@ -533,18 +553,32 @@ struct TodayView: View {
 
     // MARK: الخطة المقترحة
 
+    private func planSummary(_ plan: DailyPlan) -> String {
+        if plan.remaining == 0 { return plan.reviewing ? "خلّصت كل الدروس، وهذي فترة المراجعة: ركّز على «أخطائي»" : "خلّصت كل الدروس" }
+        if plan.reviewing { return "بدأت فترة المراجعة وباقي عليك \(AR.lessonsWord(plan.remaining))، خلّصها اليوم وبعدها راجع" }
+        var s = "باقي \(AR.lessonsWord(plan.remaining)) في \(AR.daysWord(plan.daysLeft)) مذاكرة، يعني تقريباً \(AR.lessonsWord(plan.lessonsPerDay)) باليوم"
+        if let r = model.state.prefs?.reviewFrom { s += "، والمراجعة تبدأ \(AR.date(r, style: "EEEE d MMMM"))" }
+        return s
+    }
+
     private func planCard(_ plan: DailyPlan?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                cardTitle("خطة مقترحة لليوم", icon: "list.bullet.rectangle")
+                cardTitle("دروس اليوم حسب الخطة", icon: "list.bullet.rectangle")
                 Spacer()
-                Text("مو إلزامية").mojText(13, .regular, Moj.muted)
+                if let plan, !plan.today.isEmpty {
+                    Text("باقي \(AR.lessonsWord(plan.today.count))").mojText(13, .medium, Moj.tealText)
+                        .padding(.horizontal, 10).padding(.vertical, 3).background(Capsule().fill(Moj.mint))
+                }
             }
             if let plan {
-                Text(plan.remaining == 0 ? "خلّصت كل الدروس"
-                     : "باقي \(AR.lessonsWord(plan.remaining)) في \(AR.daysWord(plan.daysLeft))، يعني تقريباً \(AR.lessonsWord(plan.lessonsPerDay)) باليوم")
+                Text(planSummary(plan))
                     .mojText(14, .regular, Moj.inkSecondary)
-                if plan.today.isEmpty && plan.remaining > 0 {
+                    .fixedSize(horizontal: false, vertical: true)
+                if plan.isOffDay && plan.remaining > 0 {
+                    Label("اليوم يوم راحة في خطتك، أي درس تخلصه يخفف الأيام الجاية", systemImage: "leaf")
+                        .mojText(14, .regular, Moj.tealText)
+                } else if plan.today.isEmpty && plan.remaining > 0 {
                     Label("خلّصت نصيب اليوم (\(AR.lessonsWord(plan.doneToday)))، أي درس زيادة يخفف بكرة", systemImage: "checkmark.seal")
                         .mojText(14, .regular, Moj.tealText)
                 }

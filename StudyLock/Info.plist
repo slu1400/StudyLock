@@ -26,6 +26,8 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>macOS يطلب إذن الموقع عشان يعرض أسماء شبكات الواي فاي داخل موج.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>موج يعرض أجهزة البلوتوث المقترنة عشان توصل السماعات أو الفأرة وقت القفل.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>macOS يطلب إذن الموقع عشان يعرض أسماء شبكات الواي فاي داخل موج.</string>
 	<key>NSHumanReadableCopyright</key>

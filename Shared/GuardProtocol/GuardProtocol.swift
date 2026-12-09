@@ -40,6 +40,15 @@ public enum GuardRequest: Codable, Sendable {
     case toggleFavorite(key: String)
     case setDailyGoal(DailyGoal?)
     case beginPractice(subjects: [String], count: Int)
+    /// الحضور: «لسه تذاكر؟»، «وقفت مذاكرة»، «رجعت»، والشاشة المطفية.
+    case confirmPresence
+    case stopStudying
+    case resumeStudying
+    case setScreenOff(Bool)
+    case markCarryOverSeen
+    /// إعدادات الطالب (البريك، أيام الراحة، بداية المراجعة). الرمز اختياري: معه حدود الشخص الثاني.
+    case setPrefs(StudyPrefs, token: String?)
+    case postponeBreak
 }
 
 public enum GuardPayload: Codable, Sendable {

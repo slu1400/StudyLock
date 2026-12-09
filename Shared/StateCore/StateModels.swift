@@ -167,6 +167,20 @@ public struct CoreState: Codable, Sendable {
     public var lastLessonKey: String?
     /// الهدف اليومي اللي يحدده الطالب.
     public var dailyGoal: DailyGoal?
+    /// الطالب ضغط «وقفت مذاكرة»: الجهاز يبقى مقفل بس العداد ما يحسب.
+    public var studyPaused: Bool?
+    /// وقت ظهور سؤال «لسه تذاكر؟» (بعد ١٠ دقائق بدون استجابة). العداد واقف لين يجاوب.
+    public var idlePromptAt: Date?
+    /// الشاشة مطفية أو الجهاز مقفل من هذا الوقت: العداد يكمّل (لحد أقصى).
+    public var screenOffAt: Date?
+    /// نصيب كل يوم من الخطة (يتسجل أول اليوم)، عشان نعرف وش باقي من أمس.
+    public var planTargetByDay: [String: Int]?
+    /// دروس ما خلصت أمس وانوزعت على الأيام الجاية.
+    public var carryOver: CarryOver?
+    /// إعدادات الطالب (البريك وأيام الراحة وبداية المراجعة).
+    public var prefs: StudyPrefs?
+    /// كم مرة تأجل البريك الجاي.
+    public var breakPostpones: Int?
 
     // الإحصائيات
     public var events: [EventRecord] = []
@@ -192,6 +206,66 @@ public struct CoreState: Codable, Sendable {
     public var lastSavedAt: Date?
 
     public init() {}
+}
+
+public struct CarryOver: Codable, Hashable, Sendable {
+    /// اليوم اللي انعرض فيه التنبيه.
+    public var dayKey: String
+    public var missed: Int
+    public var newPerDay: Int
+    public var seen: Bool
+    public init(dayKey: String, missed: Int, newPerDay: Int, seen: Bool = false) {
+        self.dayKey = dayKey; self.missed = missed; self.newPerDay = newPerDay; self.seen = seen
+    }
+}
+
+/// إعدادات يعدلها الطالب وقت القفل (بحدود)، أو الشخص الثاني بحدود أوسع. nil = القيمة الافتراضية.
+public struct StudyPrefs: Codable, Hashable, Sendable {
+    public var studyMinutes: Double?
+    public var shortBreakMinutes: Double?
+    public var longBreakMinutes: Double?
+    public var longBreakEvery: Int?
+    /// أيام الراحة في الأسبوع (١ الأحد ... ٧ السبت): ما ينحط عليها دروس في الخطة.
+    public var offWeekdays: [Int]?
+    /// من هذا اليوم تبدأ المراجعة إلى موعد النهاية، والدروس الجديدة لازم تخلص قبله.
+    public var reviewFrom: Date?
+
+    public init(studyMinutes: Double? = nil, shortBreakMinutes: Double? = nil, longBreakMinutes: Double? = nil,
+                longBreakEvery: Int? = nil, offWeekdays: [Int]? = nil, reviewFrom: Date? = nil) {
+        self.studyMinutes = studyMinutes; self.shortBreakMinutes = shortBreakMinutes; self.longBreakMinutes = longBreakMinutes
+        self.longBreakEvery = longBreakEvery; self.offWeekdays = offWeekdays; self.reviewFrom = reviewFrom
+    }
+
+    public struct Limits: Sendable {
+        public var study: ClosedRange<Double>
+        public var shortBreak: ClosedRange<Double>
+        public var longBreak: ClosedRange<Double>
+        public var longEvery: ClosedRange<Int>
+        public var maxOffDays: Int
+    }
+    /// حدود الطالب: تخلّيه يرتب وقته بدون ما يصير القفل سهل.
+    public static let studentLimits = Limits(study: 25...180, shortBreak: 5...30, longBreak: 15...30, longEvery: 1...4, maxOffDays: 1)
+
+    /// أوضاع جاهزة: التركيز العميق (٣ ساعات ثم نص ساعة)، والسريع (٢٥ و٥)، والعادي (القيم الأصلية).
+    public enum Mode: String, CaseIterable, Sendable { case normal, deep, quick }
+    public static func preset(_ m: Mode) -> StudyPrefs {
+        switch m {
+        case .normal: return StudyPrefs()
+        case .deep: return StudyPrefs(studyMinutes: 180, shortBreakMinutes: 30, longBreakMinutes: 30, longBreakEvery: 1)
+        case .quick: return StudyPrefs(studyMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakEvery: 4)
+        }
+    }
+    /// أي وضع يطابق الإعدادات الحالية (nil = مخصص).
+    public var mode: Mode? {
+        for m in Mode.allCases {
+            let p = Self.preset(m)
+            if p.studyMinutes == studyMinutes && p.shortBreakMinutes == shortBreakMinutes
+                && p.longBreakMinutes == longBreakMinutes && p.longBreakEvery == longBreakEvery { return m }
+        }
+        return nil
+    }
+    /// حدود الشخص الثاني.
+    public static let guardianLimits = Limits(study: 15...180, shortBreak: 3...45, longBreak: 5...90, longEvery: 1...6, maxOffDays: 3)
 }
 
 public enum DailyGoalKind: String, Codable, Sendable { case lessons, minutes }

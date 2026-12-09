@@ -105,9 +105,10 @@ final class EngineTests: XCTestCase {
         try start()
         run(seconds: 60)
         run(seconds: 40 * 60, active: false)
-        // ٢٠ دقيقة بدون نشاط توقف العداد
-        XCTAssertEqual(engine.state.studySecondsSinceBreak, 21 * 60, accuracy: 3)
+        // ١٠ دقائق بدون استجابة: يطلع السؤال ويوقف العداد
+        XCTAssertEqual(engine.state.studySecondsSinceBreak, 11 * 60, accuracy: 3)
         XCTAssertTrue(engine.isIdleForBreak)
+        XCTAssertNotNil(engine.state.idlePromptAt)
     }
 
     func testBreakWaitsForTestSubmission() throws {
@@ -399,6 +400,76 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(Set(plan.today.map(LessonKey.subjectId)).count, 2)
     }
 
+    func testPrefsRespectStudentLimitsAndChangeBreaks() throws {
+        try start()
+        XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(shortBreakMinutes: 40)))
+        XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(studyMinutes: 10)))
+        XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(offWeekdays: [6, 7])))
+        try engine.setPrefs(StudyPrefs(studyMinutes: 60, shortBreakMinutes: 12))
+        XCTAssertEqual(engine.settings.studyMinutes, 60)
+        XCTAssertEqual(engine.settings.shortBreakMinutes, 12)
+        XCTAssertEqual(engine.breakThreshold, 60 * 60)
+    }
+
+    func testPresetsAreAllowedAndBreakRatioIsCapped() throws {
+        try start()
+        try engine.setPrefs(StudyPrefs.preset(.deep))
+        XCTAssertEqual(engine.settings.studyMinutes, 180)
+        XCTAssertEqual(StudyPrefs.preset(.deep).mode, .deep)
+        try engine.setPrefs(StudyPrefs.preset(.quick))
+        XCTAssertEqual(engine.settings.shortBreakMinutes, 5)
+        // ٢٥ دقيقة مذاكرة و٣٠ بريك: لا.
+        XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(studyMinutes: 25, shortBreakMinutes: 30)))
+    }
+
+    func testPostponeBreakTwiceThenNoMore() throws {
+        try start()
+        engine.reportActivity()
+        let threshold = engine.breakThreshold
+        XCTAssertFalse(engine.canPostponeBreak)
+        run(seconds: Int(threshold) - 4 * 60)
+        XCTAssertTrue(engine.canPostponeBreak)
+        try engine.postponeBreak()
+        XCTAssertEqual(engine.breakRemaining, 14 * 60, accuracy: 30)
+        run(seconds: 14 * 60 + 30)
+        XCTAssertTrue(engine.state.phase.isAway)
+        XCTAssertTrue(engine.canPostponeBreak)
+        try engine.postponeBreak()
+        XCTAssertEqual(engine.state.phase, .studying)
+        XCTAssertEqual(engine.state.breaksToday, 0)
+        XCTAssertEqual(engine.breakRemaining, 10 * 60, accuracy: 30)
+        run(seconds: 9 * 60)
+        XCTAssertFalse(engine.canPostponeBreak)
+        XCTAssertThrowsError(try engine.postponeBreak())
+    }
+
+    func testOffDayAndReviewDateShapeThePlan() throws {
+        try start()
+        var st = engine.state
+        let tz = st.period!.timeZone
+        let todayStart = DayMath.nextDayStart(after: engine.now, timeZone: tz,
+                                              dayStart: engine.settings.dayStartOffsetSeconds).addingTimeInterval(-86400)
+        st.period!.deadline = todayStart.addingTimeInterval(10 * 86400)
+        engine.adopt(st, now: engine.now)
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        let today = cal.component(.weekday, from: todayStart.addingTimeInterval(12 * 3600))
+        try engine.setPrefs(StudyPrefs(offWeekdays: [today]))
+        let off = try XCTUnwrap(engine.dailyPlan())
+        XCTAssertTrue(off.isOffDay)
+        XCTAssertTrue(off.today.isEmpty)
+        XCTAssertEqual(off.daysLeft, 8)
+        // المراجعة بعد يومين: الدروس كلها لازم تخلص في يوم المذاكرة الباقي.
+        try engine.setPrefs(StudyPrefs(offWeekdays: [today], reviewFrom: todayStart.addingTimeInterval(2 * 86400)))
+        let plan = try XCTUnwrap(engine.dailyPlan())
+        XCTAssertEqual(plan.daysLeft, 1)
+        XCTAssertEqual(plan.lessonsPerDay, 0)
+        try engine.setPrefs(StudyPrefs(reviewFrom: todayStart.addingTimeInterval(2 * 86400)))
+        let plan2 = try XCTUnwrap(engine.dailyPlan())
+        XCTAssertEqual(plan2.daysLeft, 2)
+        XCTAssertEqual(plan2.lessonsPerDay, 2)
+        XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(reviewFrom: todayStart.addingTimeInterval(30 * 86400))))
+    }
+
     func testLessonReport() throws {
         try start()
         engine.reportPage(lessonKey: "read/r1", index: 0)
@@ -452,5 +523,73 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(map["phy/l2"], .weak)
         XCTAssertEqual(map["phy/l3"], .untested)
         XCTAssertNil(map["read/r1"])
+    }
+
+    // MARK: - الحضور
+
+    func testIdlePromptPausesAndConfirmCountsTheTenMinutes() throws {
+        try start()
+        run(seconds: 60)
+        run(seconds: 15 * 60, active: false)
+        XCTAssertNotNil(engine.state.idlePromptAt)
+        let committed = engine.state.studyByDay.values.reduce(0, +)
+        XCTAssertEqual(committed, 60, accuracy: 3)
+        // الإدخال لحاله ما يرجّع العداد
+        engine.reportActivity()
+        run(seconds: 60, active: false)
+        XCTAssertNotNil(engine.state.idlePromptAt)
+        engine.confirmPresence()
+        XCTAssertNil(engine.state.idlePromptAt)
+        XCTAssertEqual(engine.state.studyByDay.values.reduce(0, +), 11 * 60, accuracy: 3)
+        run(seconds: 60)
+        XCTAssertEqual(engine.state.studyByDay.values.reduce(0, +), 12 * 60, accuracy: 3)
+    }
+
+    func testStopStudyingAfterPromptDropsTheIdleMinutes() throws {
+        try start()
+        run(seconds: 60)
+        run(seconds: 12 * 60, active: false)
+        try engine.stopStudying()
+        XCTAssertEqual(engine.state.studyPaused, true)
+        XCTAssertEqual(engine.state.studySecondsSinceBreak, 60, accuracy: 3)
+        XCTAssertEqual(engine.state.studyByDay.values.reduce(0, +), 60, accuracy: 3)
+        run(seconds: 30 * 60)
+        XCTAssertEqual(engine.state.studySecondsSinceBreak, 60, accuracy: 3)
+        XCTAssertNil(engine.state.idlePromptAt, "ما يطلع السؤال وهو واقف")
+        engine.resumeStudying()
+        run(seconds: 120)
+        XCTAssertEqual(engine.state.studySecondsSinceBreak, 180, accuracy: 3)
+        XCTAssertEqual(engine.state.phase, .studying)
+    }
+
+    func testScreenOffKeepsCountingUpToTheLimit() throws {
+        try start()
+        run(seconds: 60)
+        engine.setScreenOff(true)
+        run(seconds: 30 * 60, active: false)
+        XCTAssertNil(engine.state.idlePromptAt)
+        XCTAssertEqual(engine.state.studyByDay.values.reduce(0, +), 31 * 60, accuracy: 3)
+        // الجهاز نام (الساعة المستمرة تشمل النوم): يكمّل لحد ساعتين من وقت ما انطفت
+        clock.advance(3 * 3600)
+        engine.tick()
+        XCTAssertEqual(engine.state.phase, .shortBreak, "وصل ٥٠ دقيقة وبدأ البريك")
+        engine.setScreenOff(false)
+        XCTAssertNil(engine.state.screenOffAt)
+    }
+
+    func testCarryOverWhenYesterdaysShareIsNotDone() throws {
+        try start()
+        var st = engine.state
+        let today = st.dayKey
+        st.planTargetByDay = [today: 2]
+        engine.adopt(st, now: engine.now)
+        clock.advance(86400)
+        engine.tick()
+        let c = try XCTUnwrap(engine.state.carryOver)
+        XCTAssertEqual(c.missed, 2)
+        XCTAssertFalse(c.seen)
+        XCTAssertNotNil(engine.state.planTargetByDay?[engine.state.dayKey])
+        engine.markCarryOverSeen()
+        XCTAssertEqual(engine.state.carryOver?.seen, true)
     }
 }

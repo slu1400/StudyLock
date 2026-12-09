@@ -5,7 +5,16 @@ import Foundation
 public final class StateEngine {
     public private(set) var state: CoreState
     public let catalog: ContentCatalog
-    public var settings: StudySettings { catalog.settings }
+    public var settings: StudySettings {
+        var s = catalog.settings
+        if let p = state.prefs {
+            if let v = p.studyMinutes { s.studyMinutes = v }
+            if let v = p.shortBreakMinutes { s.shortBreakMinutes = v }
+            if let v = p.longBreakMinutes { s.longBreakMinutes = v }
+            if let v = p.longBreakEvery { s.longBreakEvery = v }
+        }
+        return s
+    }
     public let clock: StudyClock
     /// الوقت الفعّال بعد حماية الساعة (آخر tick).
     public private(set) var now: Date
@@ -87,10 +96,32 @@ public final class StateEngine {
     private func rollDayIfNeeded() {
         let key = DayMath.dayKey(now, timeZone: timeZone, dayStart: settings.dayStartOffsetSeconds)
         if key != state.dayKey {
+            let previous = state.dayKey
             state.dayKey = key
             state.breaksToday = 0
             state.mealsToday = []
+            planNewDay(previous: previous)
         }
+    }
+
+    /// أول اليوم: نسجل نصيبه من الخطة، ولو أمس ما خلص نصيبه، الباقي ينوزع على الأيام الجاية مع تنبيه.
+    private func planNewDay(previous: String) {
+        guard state.period != nil, state.phase != .finished, let plan = dailyPlan() else { return }
+        var targets = state.planTargetByDay ?? [:]
+        if !previous.isEmpty, let before = targets[previous] {
+            let missed = before - (state.completionsByDay[previous] ?? 0)
+            state.carryOver = missed > 0 && plan.remaining > 0
+                ? CarryOver(dayKey: state.dayKey, missed: missed, newPerDay: plan.lessonsPerDay) : nil
+        }
+        targets[state.dayKey] = plan.lessonsPerDay
+        if targets.count > 60 { for k in targets.keys.sorted().prefix(targets.count - 60) { targets[k] = nil } }
+        state.planTargetByDay = targets
+    }
+
+    public func markCarryOverSeen() {
+        guard state.carryOver != nil, state.carryOver?.seen == false else { return }
+        state.carryOver?.seen = true
+        save()
     }
 
     private func advance(delta: TimeInterval) {
@@ -109,16 +140,14 @@ public final class StateEngine {
         }
         switch state.phase {
         case .studying, .testing:
-            let breakCounted = activeOverlap(delta: delta, idle: settings.breakIdleMinutes * 60)
-            state.studySecondsSinceBreak += breakCounted
-            let statsCounted = activeOverlap(delta: delta, idle: settings.statsIdleMinutes * 60)
-            state.pendingStatsSeconds += statsCounted
-            if let last = state.lastActivityAt, now.timeIntervalSince(last) > settings.statsIdleMinutes * 60 {
-                state.pendingStatsSeconds = 0
-            }
+            let counted = countedSeconds(delta: delta)
+            state.studySecondsSinceBreak += counted
+            state.pendingStatsSeconds += counted
+            // والشاشة مطفية ما فيه إدخال يثبّت الوقت، فينحسب أول بأول.
+            if state.screenOffAt != nil { commitPendingStats() }
             if state.phase == .studying {
-                accumulatePage(statsCounted)
-                if statsCounted > 0, let lk = state.currentLesson { state.lessonSeconds = (state.lessonSeconds ?? [:]).merging([lk: statsCounted], uniquingKeysWith: +) }
+                if state.screenOffAt == nil { accumulatePage(counted) }
+                if counted > 0, let lk = state.currentLesson { state.lessonSeconds = (state.lessonSeconds ?? [:]).merging([lk: counted], uniquingKeysWith: +) }
             }
             if state.studySecondsSinceBreak >= settings.studyMinutes * 60 {
                 if state.phase == .studying { startBreak() } else { state.breakDue = true }
@@ -130,13 +159,77 @@ public final class StateEngine {
         }
     }
 
-    /// كم ثانية من آخر delta كانت ضمن فترة النشاط (آخر نشاط + مدة السكون).
-    private func activeOverlap(delta: TimeInterval, idle: TimeInterval) -> TimeInterval {
-        guard delta > 0, let last = state.lastActivityAt else { return 0 }
-        let windowEnd = last.addingTimeInterval(idle)
+    /// كم ثانية من آخر delta تنحسب مذاكرة:
+    /// - «وقفت مذاكرة» أو سؤال «لسه تذاكر؟» مفتوح: ولا ثانية.
+    /// - الشاشة مطفية أو الجهاز مقفل: كلها، لحد أقصى من وقت ما انطفت.
+    /// - غير كذا: لين ١٠ دقائق من آخر استجابة، وبعدها يطلع السؤال ويوقف العداد.
+    private func countedSeconds(delta: TimeInterval) -> TimeInterval {
+        guard delta > 0, state.studyPaused != true, state.idlePromptAt == nil, let last = state.lastActivityAt else { return 0 }
         let start = now.addingTimeInterval(-delta)
-        let overlap = min(now, windowEnd).timeIntervalSince(start)
-        return max(0, min(delta, overlap))
+        let windowEnd: Date
+        if let off = state.screenOffAt {
+            windowEnd = max(off, last).addingTimeInterval(settings.screenOffMaxMinutes * 60)
+        } else {
+            windowEnd = last.addingTimeInterval(settings.presenceIdleMinutes * 60)
+            if now >= windowEnd, state.phase == .studying { state.idlePromptAt = windowEnd }
+        }
+        return max(0, min(delta, min(now, windowEnd).timeIntervalSince(start)))
+    }
+
+    // MARK: - الحضور: «وقفت مذاكرة» و«لسه تذاكر؟» والشاشة المطفية
+
+    /// العداد واقف (وقفت مذاكرة، أو السؤال مفتوح، أو ما فيه استجابة).
+    public var isCountingPaused: Bool {
+        if state.studyPaused == true || state.idlePromptAt != nil { return true }
+        guard let last = state.lastActivityAt else { return true }
+        if let off = state.screenOffAt { return now >= max(off, last).addingTimeInterval(settings.screenOffMaxMinutes * 60) }
+        return now.timeIntervalSince(last) >= settings.presenceIdleMinutes * 60
+    }
+
+    /// «كنت أذاكر»: يجاوب على السؤال، والدقايق اللي قبل السؤال تنحسب.
+    public func confirmPresence() {
+        guard state.idlePromptAt != nil else { return }
+        state.idlePromptAt = nil
+        commitPendingStats()
+        state.lastActivityAt = now
+        save()
+    }
+
+    /// «وقفت مذاكرة»: العداد يوقف لين «رجعت». لو كان السؤال مفتوح، الدقايق اللي قبله ما تنحسب.
+    public func stopStudying() throws {
+        guard state.phase == .studying else { throw EngineError.notAllowedNow }
+        if state.idlePromptAt != nil {
+            state.studySecondsSinceBreak = max(0, state.studySecondsSinceBreak - state.pendingStatsSeconds)
+            state.pendingStatsSeconds = 0
+        } else {
+            commitPendingStats()
+        }
+        state.idlePromptAt = nil
+        state.studyPaused = true
+        save()
+    }
+
+    /// «رجعت أذاكر».
+    public func resumeStudying() {
+        guard state.studyPaused == true else { return }
+        state.studyPaused = nil
+        state.lastActivityAt = now
+        state.pendingStatsSeconds = 0
+        save()
+    }
+
+    /// التطبيق يبلّغ لما الشاشة تنطفي أو الجهاز ينقفل أو ينام، ولما يرجع.
+    public func setScreenOff(_ off: Bool) {
+        if off {
+            guard state.screenOffAt == nil else { return }
+            if state.idlePromptAt == nil { commitPendingStats() }
+            state.screenOffAt = now
+        } else {
+            guard state.screenOffAt != nil else { return }
+            state.screenOffAt = nil
+            if state.idlePromptAt == nil, state.studyPaused != true { state.lastActivityAt = now }
+        }
+        save()
     }
 
     // MARK: - النشاط والصفحات
@@ -144,11 +237,9 @@ public final class StateEngine {
     public enum ActivityKind: String, Codable, Sendable { case input, video, scroll }
 
     public func reportActivity(_ kind: ActivityKind = .input) {
-        if let last = state.lastActivityAt, now.timeIntervalSince(last) <= settings.statsIdleMinutes * 60 {
-            commitPendingStats()
-        } else {
-            state.pendingStatsSeconds = 0
-        }
+        // السؤال مفتوح: لازم يجاوب عليه، والإدخال لحاله ما يرجّع العداد.
+        guard state.idlePromptAt == nil else { return }
+        if state.studyPaused != true { commitPendingStats() }
         state.lastActivityAt = now
     }
 
@@ -272,6 +363,7 @@ public final class StateEngine {
     private func enterStudyingFresh() {
         state.phase = .studying
         state.lastActivityAt = now
+        state.idlePromptAt = nil
         state.studySecondsSinceBreak = 0
         startHourGoal()
     }
@@ -324,10 +416,7 @@ public final class StateEngine {
 
     public var breakThreshold: TimeInterval { settings.studyMinutes * 60 }
     public var breakRemaining: TimeInterval { max(0, breakThreshold - state.studySecondsSinceBreak) }
-    public var isIdleForBreak: Bool {
-        guard let last = state.lastActivityAt else { return true }
-        return now.timeIntervalSince(last) > settings.breakIdleMinutes * 60
-    }
+    public var isIdleForBreak: Bool { isCountingPaused }
     public var awayRemaining: TimeInterval? { state.awayEndsAt.map { max(0, $0.timeIntervalSince(now)) } }
     public var nextBreakIsLong: Bool { (state.breaksToday + 1) % max(1, settings.longBreakEvery) == 0 }
 
@@ -362,9 +451,11 @@ public final class StateEngine {
         state.awayEndsAt = nil
         state.phase = .studying
         state.lastActivityAt = now
+        state.idlePromptAt = nil
         state.pendingStatsSeconds = 0
         if wasBreak {
             state.studySecondsSinceBreak = 0
+            state.breakPostpones = nil
             startHourGoal()
         }
         save()
@@ -393,15 +484,49 @@ public final class StateEngine {
     }
 
     /// «رجعني للمذاكرة» و«خلّصت أكلي».
+    // MARK: تأجيل البريك
+
+    public static let postponeMinutes: Double = 10
+    public static let maxPostpones = 2
+
+    /// يتأجل البريك لو باقي عليه ٥ دقايق أو أقل، أو في أول دقيقتين منه. مرتين بالكثير لكل بريك.
+    public var canPostponeBreak: Bool {
+        guard (state.breakPostpones ?? 0) < Self.maxPostpones else { return false }
+        switch state.phase {
+        case .studying: return breakRemaining <= 5 * 60 && state.studyPaused != true
+        case .shortBreak, .longBreak: return state.awayStartedAt.map { now.timeIntervalSince($0) <= 120 } ?? false
+        default: return false
+        }
+    }
+
+    public func postponeBreak() throws {
+        guard canPostponeBreak else { throw EngineError.notAllowedNow }
+        let extra = Self.postponeMinutes * 60
+        if state.phase == .studying {
+            state.studySecondsSinceBreak = max(0, state.studySecondsSinceBreak - extra)
+        } else {
+            // البريك بدأ للتو: نلغيه ونرجع للمذاكرة، والبريك يجي بعد ١٠ دقايق.
+            if let i = state.events.lastIndex(where: { [.shortBreak, .longBreak].contains($0.kind) && $0.end == nil }) { state.events.remove(at: i) }
+            state.breaksToday = max(0, state.breaksToday - 1)
+            state.awayStartedAt = nil
+            state.awayEndsAt = nil
+            state.phase = .studying
+            state.lastActivityAt = now
+            state.idlePromptAt = nil
+            state.studySecondsSinceBreak = max(0, settings.studyMinutes * 60 - extra)
+        }
+        state.breakDue = false
+        state.breakPostpones = (state.breakPostpones ?? 0) + 1
+        save()
+    }
+
     public func endAwayEarly() throws {
         guard [.shortBreak, .longBreak, .meal].contains(state.phase) else { throw EngineError.notAllowedNow }
         returnFromAway()
     }
 
     private func commitIfActive() {
-        if let last = state.lastActivityAt, now.timeIntervalSince(last) <= settings.statsIdleMinutes * 60 {
-            commitPendingStats()
-        }
+        if state.idlePromptAt == nil { commitPendingStats() }
         state.pendingStatsSeconds = 0
     }
 
@@ -660,6 +785,49 @@ public final class StateEngine {
             guard DailyGoal.range(goal.kind).contains(goal.target) else { throw EngineError.notAllowedNow }
         }
         state.dailyGoal = goal
+        save()
+    }
+
+    /// إعدادات الطالب. بدون رمز الشخص الثاني تنطبق حدود الطالب، ومعه حدود أوسع.
+    public func setPrefs(_ prefs: StudyPrefs, token: String? = nil) throws {
+        var guardian = false
+        if let token { _ = try check(token); guardian = true }
+        let lim = guardian ? StudyPrefs.guardianLimits : StudyPrefs.studentLimits
+        // القيم اللي ما تغيرت عن المحفوظة تنقبل حتى لو الشخص الثاني حطها برا حدود الطالب.
+        let old = state.prefs ?? StudyPrefs()
+        func ok<T: Comparable>(_ v: T?, _ was: T?, _ r: ClosedRange<T>) -> Bool { v == nil || v == was || r.contains(v!) }
+        guard ok(prefs.studyMinutes, old.studyMinutes, lim.study),
+              ok(prefs.shortBreakMinutes, old.shortBreakMinutes, lim.shortBreak),
+              ok(prefs.longBreakMinutes, old.longBreakMinutes, lim.longBreak),
+              ok(prefs.longBreakEvery, old.longBreakEvery, lim.longEvery) else { throw EngineError.notAllowedNow }
+        if !guardian {
+            // البريك ما يزيد عن خُمس وقت المذاكرة (عشان ما يصير القفل سهل).
+            var merged = catalog.settings
+            if let v = prefs.studyMinutes { merged.studyMinutes = v }
+            if let v = prefs.shortBreakMinutes { merged.shortBreakMinutes = v }
+            if let v = prefs.longBreakMinutes { merged.longBreakMinutes = v }
+            if let v = prefs.longBreakEvery { merged.longBreakEvery = v }
+            let cap = max(5, merged.studyMinutes * 0.2)
+            let changed = prefs.studyMinutes != old.studyMinutes || prefs.shortBreakMinutes != old.shortBreakMinutes
+                || prefs.longBreakMinutes != old.longBreakMinutes || prefs.longBreakEvery != old.longBreakEvery
+            if changed && (merged.shortBreakMinutes > cap || (merged.longBreakEvery <= 1 && merged.longBreakMinutes > cap)) {
+                throw EngineError.notAllowedNow
+            }
+        }
+        let off = Array(Set(prefs.offWeekdays ?? [])).filter { (1...7).contains($0) }.sorted()
+        if off.count > lim.maxOffDays && off != (old.offWeekdays ?? []).sorted() { throw EngineError.notAllowedNow }
+        if let r = prefs.reviewFrom, let p = state.period {
+            guard r > p.start, r <= p.deadline else { throw EngineError.notAllowedNow }
+        }
+        var next = prefs
+        next.offWeekdays = off.isEmpty ? nil : off
+        state.prefs = next
+        // خطة اليوم تتحدث مع الإعدادات الجديدة.
+        if let plan = dailyPlan() {
+            var t = state.planTargetByDay ?? [:]
+            t[state.dayKey] = plan.lessonsPerDay
+            state.planTargetByDay = t
+        }
         save()
     }
 

@@ -231,6 +231,21 @@ final class GuardClient {
     }
 
     func lessonStrengths() -> [LessonStrength] { engine.lessonStrengths() }
+    var isCountingPaused: Bool { engine.isCountingPaused }
+
+    func confirmPresence() { if mode == .local { engine.confirmPresence() } else { _ = try? send(.confirmPresence) } }
+    func stopStudying() throws { if mode == .local { try engine.stopStudying() } else { try send(.stopStudying) } }
+    func resumeStudying() { if mode == .local { engine.resumeStudying() } else { _ = try? send(.resumeStudying) } }
+    func setScreenOff(_ off: Bool) { if mode == .local { engine.setScreenOff(off) } else { _ = try? send(.setScreenOff(off)) } }
+    func markCarryOverSeen() { if mode == .local { engine.markCarryOverSeen() } else { _ = try? send(.markCarryOverSeen) } }
+
+    var canPostponeBreak: Bool { engine.canPostponeBreak }
+    var catalogSettings: StudySettings { engine.catalog.settings }
+    func postponeBreak() throws { if mode == .local { try engine.postponeBreak() } else { try send(.postponeBreak) } }
+
+    func setPrefs(_ p: StudyPrefs, token: String?) throws {
+        if mode == .local { try engine.setPrefs(p, token: token) } else { try send(.setPrefs(p, token: token)) }
+    }
 
     func setDailyGoal(_ goal: DailyGoal?) throws {
         if mode == .local { try engine.setDailyGoal(goal) } else { try send(.setDailyGoal(goal)) }

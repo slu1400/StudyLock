@@ -114,6 +114,13 @@ func handle(_ data: Data) -> Data {
         case .toggleFavorite(let k): return respond(.bool(try engine.toggleFavorite(k)))
         case .setDailyGoal(let g): try engine.setDailyGoal(g); return respond()
         case .beginPractice(let s, let c): return respond(.paper(try engine.beginPractice(subjects: s, count: c)))
+        case .confirmPresence: engine.confirmPresence(); return respond()
+        case .stopStudying: try engine.stopStudying(); return respond()
+        case .resumeStudying: engine.resumeStudying(); return respond()
+        case .setScreenOff(let off): engine.setScreenOff(off); return respond()
+        case .markCarryOverSeen: engine.markCarryOverSeen(); return respond()
+        case .setPrefs(let p, let t): try engine.setPrefs(p, token: t); return respond()
+        case .postponeBreak: try engine.postponeBreak(); return respond()
         case .updateStatus: return respond(.update(updater.status))
         case .checkForUpdates: updater.checkSoon(); return respond(.update(updater.status))
         case .setUpdateToken(let t, let g):

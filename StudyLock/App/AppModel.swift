@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Observation
+import IOKit.pwr_mgt
 
 /// حالة الاختبار الجاري في الواجهة (الإجابات قبل التسليم).
 struct TestSession: Equatable {
@@ -46,8 +47,61 @@ final class AppModel {
     var lessonBySubject: [String: String] = [:]
     var mode: StudyMode = .pdf
     var reading = false
-    var calcOpen = false
-    var notesOpen = false
+    /// الأدوات العائمة (الحاسبة والملاحظات والقوانين والموسيقى): تتحرك وتتصغر لأيقونة وتبقى فوق كل شي.
+    var floats: [FloatTool: FloatState] = FloatTool.defaults
+    var calcOpen: Bool {
+        get { floats[.calculator]?.open ?? false }
+        set { setTool(.calculator, open: newValue) }
+    }
+    var notesOpen: Bool {
+        get { floats[.notes]?.open ?? false }
+        set { setTool(.notes, open: newValue) }
+    }
+    var formulasOpen: Bool {
+        get { floats[.formulas]?.open ?? false }
+        set { setTool(.formulas, open: newValue) }
+    }
+    var musicOpen: Bool {
+        get { floats[.music]?.open ?? false }
+        set { setTool(.music, open: newValue) }
+    }
+    /// أدوات مخفية مؤقتاً (وقت لقطة الشاشة).
+    var floatsHidden = false
+
+    func setTool(_ t: FloatTool, open: Bool) {
+        var st = floats[t] ?? FloatTool.defaults[t]!
+        st.open = open
+        if open { st.collapsed = false; st.z = (floats.values.map(\.z).max() ?? 0) + 1 }
+        withAnimation(Motion.out(0.4)) { floats[t] = st }
+        markTransition()
+    }
+
+    func toggleTool(_ t: FloatTool) { setTool(t, open: !(floats[t]?.open ?? false)) }
+
+    func bringToFront(_ t: FloatTool) {
+        let top = floats.values.map(\.z).max() ?? 0
+        if (floats[t]?.z ?? 0) < top { floats[t]?.z = top + 1 }
+    }
+
+    /// اسم المكان الحالي، يطلع تحت لقطة الشاشة.
+    var shotTitle: String {
+        switch tab {
+        case .today: return "اليوم"
+        case .progress: return "تقدمي"
+        case .mistakes: return "أخطائي"
+        case .favorites: return "المفضلة"
+        case .subject(let id):
+            guard let s = catalog?.subjects.first(where: { $0.id == id }) else { return "درس" }
+            if let k = currentLessonKey(subject: s), let l = catalog?.lesson(key: k)?.lesson { return l.title }
+            return s.name
+        }
+    }
+
+    /// وضع التركيز: الملف أو الموقع ياخذ الشاشة كلها، وزر واحد يطلعك.
+    var focus: Bool {
+        get { reading }
+        set { withAnimation(Motion.out(0.5)) { reading = newValue }; markTransition() }
+    }
     var test: TestSession?
     var result: TestResult?
     var showGuardian = false
@@ -63,7 +117,11 @@ final class AppModel {
     var lastTransition = Date()
     var lastInputAt = Date()
     var reportingQuestion: String?
-    var formulasOpen = false
+    /// المسافة فوق المحتوى: النوتش وقت القفل، أو شريط العنوان في النافذة العادية.
+    var topInset: CGFloat = 0
+    @ObservationIgnored private var displayAssertion: IOPMAssertionID = 0
+    @ObservationIgnored private var presenceObservers: [(NotificationCenter, NSObjectProtocol)] = []
+    @ObservationIgnored private var promptSoundFor: Date?
     var flashcardsOpen = false
     var progressSection = 0
     var searchOpen = false
@@ -132,6 +190,7 @@ final class AppModel {
                 }
             }
         }
+        observeScreen()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -159,6 +218,7 @@ final class AppModel {
             sync()
         }
         checkDailyGoal()
+        updatePresence()
     }
 
     /// كل استدعاء يغيّر الحالة يمر من هنا عشان الواجهة تتحدث ويتعامل مع تغيّر الحالة.
@@ -224,14 +284,81 @@ final class AppModel {
 
     var isNight: Bool {
         _ = tickCount
-        guard state.phase.isLocked, test == nil else { return false }
+        guard state.phase.isLocked, test == nil, state.idlePromptAt == nil, state.studyPaused != true else { return false }
         return Date().timeIntervalSince(lastInputAt) > settings.nightIdleMinutes * 60
     }
+
+    // MARK: - الحضور والشاشة
+
+    /// الشاشة تنطفي أو الجهاز ينقفل أو ينام: العداد يكمّل. ولما ترجع: يرجع يعتمد على الاستجابة.
+    private func observeScreen() {
+        let ws = NSWorkspace.shared.notificationCenter
+        let dc = DistributedNotificationCenter.default()
+        func add(_ c: NotificationCenter, _ name: Notification.Name, off: Bool) {
+            let o = c.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screenChanged(off: off) }
+            }
+            presenceObservers.append((c, o))
+        }
+        add(ws, NSWorkspace.screensDidSleepNotification, off: true)
+        add(ws, NSWorkspace.willSleepNotification, off: true)
+        add(ws, NSWorkspace.sessionDidResignActiveNotification, off: true)
+        add(ws, NSWorkspace.screensDidWakeNotification, off: false)
+        add(ws, NSWorkspace.didWakeNotification, off: false)
+        add(ws, NSWorkspace.sessionDidBecomeActiveNotification, off: false)
+        add(dc, Notification.Name("com.apple.screenIsLocked"), off: true)
+        add(dc, Notification.Name("com.apple.screenIsUnlocked"), off: false)
+    }
+
+    private func screenChanged(off: Bool) {
+        guard let core, state.phase != .setup, state.phase != .finished else { return }
+        core.setScreenOff(off)
+        if !off { lastInputAt = Date() }
+        sync()
+    }
+
+    /// وقت القفل الشاشة ما تطفي لحالها (عشان سؤال «لسه تذاكر؟» يشتغل)، تطفي بس لما الطالب يطفيها أو يقفل الجهاز.
+    private func updatePresence() {
+        let want = state.phase.isLocked && kioskBypassed == false
+        if want && displayAssertion == 0 {
+            var id: IOPMAssertionID = 0
+            if IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+                                           IOPMAssertionLevel(kIOPMAssertionLevelOn), "موج: وقت المذاكرة" as CFString, &id) == kIOReturnSuccess {
+                displayAssertion = id
+            }
+        } else if !want && displayAssertion != 0 {
+            IOPMAssertionRelease(displayAssertion)
+            displayAssertion = 0
+        }
+        if let p = state.idlePromptAt, promptSoundFor != p {
+            promptSoundFor = p
+            Sounds.play(.lastMinute)
+        }
+    }
+
+    var isCountingPaused: Bool { _ = tickCount; return core?.isCountingPaused ?? false }
+
+    func confirmPresence() {
+        perform { $0.confirmPresence() }
+        lastInputAt = Date()
+    }
+
+    func stopStudying() {
+        do { try perform { try $0.stopStudying() } } catch { NSSound.beep() }
+    }
+
+    func resumeStudying() {
+        perform { $0.resumeStudying() }
+        lastInputAt = Date()
+        Sounds.play(.backToStudy)
+    }
+
+    func markCarryOverSeen() { perform { $0.markCarryOverSeen() } }
 
     // MARK: - المحتوى
 
     var catalog: ContentCatalog? { content?.catalog }
-    var settings: StudySettings { catalog?.settings ?? StudySettings() }
+    var settings: StudySettings { core?.settings ?? catalog?.settings ?? StudySettings() }
 
     var selectedSubjects: [Subject] {
         guard let catalog else { return [] }
@@ -294,6 +421,22 @@ final class AppModel {
 
     var dailyGoal: DailyGoalProgress? { _ = tickCount; return core?.dailyGoalProgress() }
     var streak: Int { _ = tickCount; return core?.studyStreak() ?? 0 }
+
+    var settingsOpen = false
+
+    func postponeBreak() {
+        do {
+            try perform { try $0.postponeBreak() }
+            showToast("انأجل البريك \(AR.minutesWord(Int(StateEngine.postponeMinutes)))")
+        } catch { NSSound.beep() }
+    }
+
+    /// يرجع true لو انحفظت.
+    @discardableResult
+    func setPrefs(_ p: StudyPrefs) -> Bool {
+        let token = guardianToken.flatMap { core?.isSessionValid($0) == true ? $0 : nil }
+        do { try perform { try $0.setPrefs(p, token: token) }; return true } catch { NSSound.beep(); return false }
+    }
 
     func setDailyGoal(_ goal: DailyGoal?) {
         do { try perform { try $0.setDailyGoal(goal) } } catch { NSSound.beep() }
@@ -413,7 +556,7 @@ final class AppModel {
             var paper: TestPaper?
             try perform { paper = try $0.beginTest(lessonKey: lessonKey) }
             if let paper { withAnimation(Motion.out(0.6)) { test = TestSession(paper: paper) } }
-            calcOpen = false; notesOpen = false
+            calcOpen = false; notesOpen = false; formulasOpen = false
         } catch { NSSound.beep() }
     }
 

@@ -9,11 +9,19 @@ struct SubjectView: View {
     var body: some View {
         let key = model.currentLessonKey(subject: subject)
         HStack(alignment: .top, spacing: 0) {
-            if !model.reading && !narrow {
+            if !narrow {
+                // دايم موجودة وتنطوي في وضع التركيز (الإزالة بحركة كانت تعلق أحياناً).
+                let shown = !model.reading
                 LessonSidebar(subject: subject, currentKey: key)
                     .frame(width: 260)
                     .background(Moj.surfaceSoft)
                     .overlay(alignment: .trailing) { Rectangle().fill(Moj.line).frame(width: 1) }
+                    .frame(width: shown ? 260 : 0, alignment: .leading)
+                    .clipped()
+                    .opacity(shown ? 1 : 0)
+                    .allowsHitTesting(shown)
+                    .accessibilityHidden(!shown)
+                    .animation(Motion.out(0.5), value: shown)
             }
             Group {
                 if let key, let ref = model.catalog?.lesson(key: key) {

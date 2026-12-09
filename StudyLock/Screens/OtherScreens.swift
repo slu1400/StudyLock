@@ -287,8 +287,8 @@ struct TodayView: View {
                     nextCard.frame(maxWidth: .infinity).reveal(0.08)
                 }
                 HStack(alignment: .top, spacing: 14) {
-                    goalCard.frame(maxWidth: .infinity).reveal(0.11)
-                    planCard(plan).frame(maxWidth: .infinity).layoutPriority(1.2).reveal(0.14)
+                    goalCard.frame(width: 350).reveal(0.11)
+                    planCard(plan).frame(maxWidth: .infinity).reveal(0.14)
                 }
             }
             .padding(4)

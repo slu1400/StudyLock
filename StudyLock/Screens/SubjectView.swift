@@ -579,8 +579,9 @@ struct LessonPane: View {
             HStack(spacing: 8) {
                 Image(systemName: reached ? "checkmark.circle" : "timer").font(.system(size: 14)).foregroundStyle(tint.text)
                 VStack(alignment: .leading, spacing: -2) {
-                    Text(timed ? (reached ? "وصلت الحد الأدنى" : "وقتك في الدرس") : "وقتك في الدرس").mojText(13, .regular, Moj.muted).lineLimit(1)
-                    Text(timed ? "\(AR.clock(spent)) من \(AR.clock(need))" : AR.clock(spent))
+                    Text(timed ? (reached ? "وصلت الحد الأدنى" : "وقتك في الدرس، الحد \(AR.n(Int(need / 60))) د") : "وقتك في الدرس")
+                        .mojText(13, .regular, Moj.muted).lineLimit(1)
+                    Text(AR.clock(spent))
                         .font(MojFont.display(17, .semibold)).monospacedDigit().foregroundStyle(Moj.ink).lineLimit(1)
                         .contentTransition(.numericText())
                 }

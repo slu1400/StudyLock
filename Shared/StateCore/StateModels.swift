@@ -179,6 +179,8 @@ public struct CoreState: Codable, Sendable {
     public var carryOver: CarryOver?
     /// إعدادات الطالب (البريك وأيام الراحة وبداية المراجعة).
     public var prefs: StudyPrefs?
+    /// كم مرة تأجل البريك الجاي.
+    public var breakPostpones: Int?
 
     // الإحصائيات
     public var events: [EventRecord] = []
@@ -242,7 +244,26 @@ public struct StudyPrefs: Codable, Hashable, Sendable {
         public var maxOffDays: Int
     }
     /// حدود الطالب: تخلّيه يرتب وقته بدون ما يصير القفل سهل.
-    public static let studentLimits = Limits(study: 30...90, shortBreak: 5...15, longBreak: 15...30, longEvery: 2...4, maxOffDays: 1)
+    public static let studentLimits = Limits(study: 25...180, shortBreak: 5...30, longBreak: 15...30, longEvery: 1...4, maxOffDays: 1)
+
+    /// أوضاع جاهزة: التركيز العميق (٣ ساعات ثم نص ساعة)، والسريع (٢٥ و٥)، والعادي (القيم الأصلية).
+    public enum Mode: String, CaseIterable, Sendable { case normal, deep, quick }
+    public static func preset(_ m: Mode) -> StudyPrefs {
+        switch m {
+        case .normal: return StudyPrefs()
+        case .deep: return StudyPrefs(studyMinutes: 180, shortBreakMinutes: 30, longBreakMinutes: 30, longBreakEvery: 1)
+        case .quick: return StudyPrefs(studyMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakEvery: 4)
+        }
+    }
+    /// أي وضع يطابق الإعدادات الحالية (nil = مخصص).
+    public var mode: Mode? {
+        for m in Mode.allCases {
+            let p = Self.preset(m)
+            if p.studyMinutes == studyMinutes && p.shortBreakMinutes == shortBreakMinutes
+                && p.longBreakMinutes == longBreakMinutes && p.longBreakEvery == longBreakEvery { return m }
+        }
+        return nil
+    }
     /// حدود الشخص الثاني.
     public static let guardianLimits = Limits(study: 15...180, shortBreak: 3...45, longBreak: 5...90, longEvery: 1...6, maxOffDays: 3)
 }

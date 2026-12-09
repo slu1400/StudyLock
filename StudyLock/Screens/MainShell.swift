@@ -292,6 +292,17 @@ struct Toolbar: View {
                     IconButton(icon: "pause.circle", label: "وقفت مذاكرة") { model.stopStudying() }
                 }
                 MealButton()
+                if model.state.phase == .studying && model.core?.canPostponeBreak == true {
+                    Button { model.postponeBreak() } label: {
+                        Label("أجّل", systemImage: "clock.arrow.circlepath").font(MojFont.text(13.5, .medium))
+                            .foregroundStyle(Moj.tealText)
+                            .padding(.horizontal, 12).frame(height: 40)
+                            .background(Capsule().fill(Moj.mint)).contentShape(Capsule())
+                    }
+                    .buttonStyle(PressScale(scale: 0.96))
+                    .help("أجّل البريك \(AR.minutesWord(Int(StateEngine.postponeMinutes)))، مرتين بالكثير")
+                    .transition(.scale.combined(with: .opacity))
+                }
                 BreakCapsule()
             }
             .fixedSize()
@@ -623,6 +634,13 @@ struct SettingsView: View {
         let s = model.settings
         return VStack(alignment: .leading, spacing: 18) {
             group("البريك", icon: "cup.and.saucer") {
+                let current = draft.mode
+                HStack(spacing: 8) {
+                    modeTile(.normal, "عادي", "\(AR.n(Int(model.core?.catalogSettings.studyMinutes ?? 50))) د ثم بريك", on: current == .normal)
+                    modeTile(.deep, "تركيز عميق", "٣ ساعات ثم نص ساعة", on: current == .deep)
+                    modeTile(.quick, "سريع", "٢٥ د ثم ٥ د", on: current == .quick)
+                }
+                if current == nil { Text("مخصص").mojText(13, .medium, Moj.muted) }
                 stepper("مدة المذاكرة قبل البريك", value: draft.studyMinutes ?? s.studyMinutes, range: limits.study, step: 5) { draft.studyMinutes = $0 }
                 stepper("البريك القصير", value: draft.shortBreakMinutes ?? s.shortBreakMinutes, range: limits.shortBreak, step: 1) { draft.shortBreakMinutes = $0 }
                 stepper("البريك الطويل", value: draft.longBreakMinutes ?? s.longBreakMinutes, range: limits.longBreak, step: 5) { draft.longBreakMinutes = $0 }
@@ -632,7 +650,8 @@ struct SettingsView: View {
                     Stepper(value: Binding(get: { draft.longBreakEvery ?? s.longBreakEvery },
                                            set: { draft.longBreakEvery = min(limits.longEvery.upperBound, max(limits.longEvery.lowerBound, $0)) }),
                             in: limits.longEvery) {
-                        Text("\(AR.n(draft.longBreakEvery ?? s.longBreakEvery)) بريكات").mojText(14.5, .medium).monospacedDigit()
+                        let every = draft.longBreakEvery ?? s.longBreakEvery
+                        Text(every == 1 ? "كل بريك" : every == 2 ? "بريكين" : "\(AR.n(every)) بريكات").mojText(14.5, .medium).monospacedDigit()
                     }
                     .fixedSize()
                 }
@@ -776,6 +795,25 @@ struct SettingsView: View {
             }
             .fixedSize()
         }
+    }
+
+    private func modeTile(_ m: StudyPrefs.Mode, _ title: String, _ sub: String, on: Bool) -> some View {
+        Button {
+            let p = StudyPrefs.preset(m)
+            draft.studyMinutes = p.studyMinutes; draft.shortBreakMinutes = p.shortBreakMinutes
+            draft.longBreakMinutes = p.longBreakMinutes; draft.longBreakEvery = p.longBreakEvery
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).mojText(14, on ? .semibold : .medium, on ? Moj.onPrimary : Moj.ink)
+                Text(sub).mojText(12, .regular, on ? Moj.onPrimary.opacity(0.85) : Moj.muted).lineLimit(1)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(on ? Moj.primary : Moj.surface))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale(scale: 0.97))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     static func dayName(_ d: Int) -> String {

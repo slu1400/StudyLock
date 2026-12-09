@@ -130,6 +130,9 @@ struct AwayCapsuleView: View {
                         model.onWindowModeChange?()
                     }
                 default:
+                    if model.core?.canPostponeBreak == true {
+                        capButton("أجّل البريك \(AR.minutesWord(Int(StateEngine.postponeMinutes)))") { model.postponeBreak() }
+                    }
                     capButton("رجعني للمذاكرة") { model.endAwayEarly() }
                 }
             }

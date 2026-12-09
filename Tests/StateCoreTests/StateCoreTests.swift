@@ -411,6 +411,38 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(engine.breakThreshold, 40 * 60)
     }
 
+    func testPresetsAreAllowedAndBreakRatioIsCapped() throws {
+        try start()
+        try engine.setPrefs(StudyPrefs.preset(.deep))
+        XCTAssertEqual(engine.settings.studyMinutes, 180)
+        XCTAssertEqual(StudyPrefs.preset(.deep).mode, .deep)
+        try engine.setPrefs(StudyPrefs.preset(.quick))
+        XCTAssertEqual(engine.settings.shortBreakMinutes, 5)
+        // ٢٥ دقيقة مذاكرة و٣٠ بريك: لا.
+        XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(studyMinutes: 25, shortBreakMinutes: 30)))
+    }
+
+    func testPostponeBreakTwiceThenNoMore() throws {
+        try start()
+        engine.reportActivity()
+        let threshold = engine.breakThreshold
+        XCTAssertFalse(engine.canPostponeBreak)
+        run(seconds: Int(threshold) - 4 * 60)
+        XCTAssertTrue(engine.canPostponeBreak)
+        try engine.postponeBreak()
+        XCTAssertEqual(engine.breakRemaining, 14 * 60, accuracy: 30)
+        run(seconds: 14 * 60 + 30)
+        XCTAssertTrue(engine.state.phase.isAway)
+        XCTAssertTrue(engine.canPostponeBreak)
+        try engine.postponeBreak()
+        XCTAssertEqual(engine.state.phase, .studying)
+        XCTAssertEqual(engine.state.breaksToday, 0)
+        XCTAssertEqual(engine.breakRemaining, 10 * 60, accuracy: 30)
+        run(seconds: 9 * 60)
+        XCTAssertFalse(engine.canPostponeBreak)
+        XCTAssertThrowsError(try engine.postponeBreak())
+    }
+
     func testOffDayAndReviewDateShapeThePlan() throws {
         try start()
         var st = engine.state

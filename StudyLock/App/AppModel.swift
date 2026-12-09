@@ -424,6 +424,13 @@ final class AppModel {
 
     var settingsOpen = false
 
+    func postponeBreak() {
+        do {
+            try perform { try $0.postponeBreak() }
+            showToast("انأجل البريك \(AR.minutesWord(Int(StateEngine.postponeMinutes)))")
+        } catch { NSSound.beep() }
+    }
+
     /// يرجع true لو انحفظت.
     @discardableResult
     func setPrefs(_ p: StudyPrefs) -> Bool {

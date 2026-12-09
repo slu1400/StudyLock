@@ -455,6 +455,7 @@ public final class StateEngine {
         state.pendingStatsSeconds = 0
         if wasBreak {
             state.studySecondsSinceBreak = 0
+            state.breakPostpones = nil
             startHourGoal()
         }
         save()
@@ -483,6 +484,42 @@ public final class StateEngine {
     }
 
     /// «رجعني للمذاكرة» و«خلّصت أكلي».
+    // MARK: تأجيل البريك
+
+    public static let postponeMinutes: Double = 10
+    public static let maxPostpones = 2
+
+    /// يتأجل البريك لو باقي عليه ٥ دقايق أو أقل، أو في أول دقيقتين منه. مرتين بالكثير لكل بريك.
+    public var canPostponeBreak: Bool {
+        guard (state.breakPostpones ?? 0) < Self.maxPostpones else { return false }
+        switch state.phase {
+        case .studying: return breakRemaining <= 5 * 60 && state.studyPaused != true
+        case .shortBreak, .longBreak: return state.awayStartedAt.map { now.timeIntervalSince($0) <= 120 } ?? false
+        default: return false
+        }
+    }
+
+    public func postponeBreak() throws {
+        guard canPostponeBreak else { throw EngineError.notAllowedNow }
+        let extra = Self.postponeMinutes * 60
+        if state.phase == .studying {
+            state.studySecondsSinceBreak = max(0, state.studySecondsSinceBreak - extra)
+        } else {
+            // البريك بدأ للتو: نلغيه ونرجع للمذاكرة، والبريك يجي بعد ١٠ دقايق.
+            if let i = state.events.lastIndex(where: { [.shortBreak, .longBreak].contains($0.kind) && $0.end == nil }) { state.events.remove(at: i) }
+            state.breaksToday = max(0, state.breaksToday - 1)
+            state.awayStartedAt = nil
+            state.awayEndsAt = nil
+            state.phase = .studying
+            state.lastActivityAt = now
+            state.idlePromptAt = nil
+            state.studySecondsSinceBreak = max(0, settings.studyMinutes * 60 - extra)
+        }
+        state.breakDue = false
+        state.breakPostpones = (state.breakPostpones ?? 0) + 1
+        save()
+    }
+
     public func endAwayEarly() throws {
         guard [.shortBreak, .longBreak, .meal].contains(state.phase) else { throw EngineError.notAllowedNow }
         returnFromAway()
@@ -763,6 +800,20 @@ public final class StateEngine {
               ok(prefs.shortBreakMinutes, old.shortBreakMinutes, lim.shortBreak),
               ok(prefs.longBreakMinutes, old.longBreakMinutes, lim.longBreak),
               ok(prefs.longBreakEvery, old.longBreakEvery, lim.longEvery) else { throw EngineError.notAllowedNow }
+        if !guardian {
+            // البريك ما يزيد عن خُمس وقت المذاكرة (عشان ما يصير القفل سهل).
+            var merged = catalog.settings
+            if let v = prefs.studyMinutes { merged.studyMinutes = v }
+            if let v = prefs.shortBreakMinutes { merged.shortBreakMinutes = v }
+            if let v = prefs.longBreakMinutes { merged.longBreakMinutes = v }
+            if let v = prefs.longBreakEvery { merged.longBreakEvery = v }
+            let cap = max(5, merged.studyMinutes * 0.2)
+            let changed = prefs.studyMinutes != old.studyMinutes || prefs.shortBreakMinutes != old.shortBreakMinutes
+                || prefs.longBreakMinutes != old.longBreakMinutes || prefs.longBreakEvery != old.longBreakEvery
+            if changed && (merged.shortBreakMinutes > cap || (merged.longBreakEvery <= 1 && merged.longBreakMinutes > cap)) {
+                throw EngineError.notAllowedNow
+            }
+        }
         let off = Array(Set(prefs.offWeekdays ?? [])).filter { (1...7).contains($0) }.sorted()
         if off.count > lim.maxOffDays && off != (old.offWeekdays ?? []).sorted() { throw EngineError.notAllowedNow }
         if let r = prefs.reviewFrom, let p = state.period {

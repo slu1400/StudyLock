@@ -206,13 +206,14 @@ struct WaveLayer: View {
 struct WaterTank: View {
     var fraction: Double
     var cornerRadius: CGFloat = 22
+    var background: Color = Moj.track
     @State private var shown: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                Moj.track
+                background
                 let h = max(0, min(1, shown)) * geo.size.height
                 ZStack(alignment: .top) {
                     WaveLayer(color: Moj.foam, amplitude: 5, baseline: 0.0, period: 12, reversed: true, wavelength: 140)

@@ -537,8 +537,8 @@ struct SetupView: View {
 /// زر «التالي» في الإعداد: El Messiri ١٨، ويصير رمادي إذا معطّل.
 private struct SetupNextStyle: ButtonStyle {
     var final = false
-    func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration, final: final) }
-    private struct Body: View {
+    func makeBody(configuration: Configuration) -> some View { NextBody(configuration: configuration, final: final) }
+    private struct NextBody: View {
         let configuration: Configuration
         let final: Bool
         @Environment(\.isEnabled) private var enabled

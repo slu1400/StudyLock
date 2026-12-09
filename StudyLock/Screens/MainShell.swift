@@ -17,7 +17,7 @@ struct MainShell: View {
             }
             .frame(maxWidth: 1440, maxHeight: .infinity)
             .padding(.horizontal, 26)
-            .padding(.bottom, 20)
+            .padding(.bottom, 40)
         }
     }
 }

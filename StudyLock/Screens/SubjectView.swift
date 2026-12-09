@@ -34,40 +34,50 @@ struct LessonSidebar: View {
         let groups = model.lessons(of: subject)
         let total = groups.reduce(0) { $0 + $1.1.count }
         let done = groups.reduce(0) { acc, g in acc + g.1.filter { model.progress(LessonKey.make(subject.id, $0.id)).status.isComplete }.count }
+        let suggested = model.core?.suggestedLesson(in: subject.id)
         VStack(spacing: 14) {
-            ZStack(alignment: .bottomLeading) {
-                WaterTank(fraction: fraction, cornerRadius: 22)
-                VStack(alignment: .leading, spacing: 2) {
-                    CountUp(target: fraction * 100, suffix: "٪").font(MojFont.display(40, .bold))
-                        .foregroundStyle(fraction > 0.45 ? Color.white : Moj.ink)
-                    Text("\(AR.n(done)) من \(AR.lessonsWord(total))").mojText(14, .medium, fraction > 0.3 ? .white : Moj.inkSecondary)
+            ZStack {
+                WaterTank(fraction: max(fraction, 0.04), cornerRadius: 28, background: Moj.surface)
+                VStack(spacing: 2) {
+                    CountUp(target: fraction * 100, suffix: "٪").font(MojFont.display(60, .bold))
+                        .foregroundStyle(fraction >= 0.55 ? Color.white : Moj.ink)
+                    Text("\(AR.n(done)) من \(AR.lessonsWord(total))")
+                        .mojText(13.5, .regular, Moj.inkSecondary)
+                        .padding(.horizontal, 10).padding(.vertical, 3)
+                        .background(Capsule().fill(Moj.surface))
+                        .padding(.top, 4)
                 }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(height: 150)
-            .padding(6)
+            .frame(height: 176)
             .mojCard()
-            .reveal()
+            .reveal(0.1)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
                     ForEach(groups.indices, id: \.self) { gi in
                         let unit = groups[gi].0
                         let lessons = groups[gi].1
-                        Text(unit.title).mojText(13, .semibold, Moj.muted)
-                            .padding(.top, gi == 0 ? 4 : 14).padding(.horizontal, 10)
+                        Text(unit.title).mojText(13, .regular, Moj.muted)
+                            .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 4)
                         ForEach(lessons.indices, id: \.self) { li in
-                            LessonRow(subject: subject, lesson: lessons[li], number: li + 1,
-                                      selected: LessonKey.make(subject.id, lessons[li].id) == currentKey)
+                            let k = LessonKey.make(subject.id, lessons[li].id)
+                            LessonRow(subject: subject, lesson: lessons[li], number: lessonNumber(lessons[li]),
+                                      selected: k == currentKey, isNext: k == suggested)
                         }
                     }
                 }
                 .padding(12)
             }
+            .scrollIndicators(.never)
             .mojCard()
-            .reveal(0.06)
+            .reveal(0.1)
         }
+    }
+
+    private func lessonNumber(_ l: Lesson) -> Int {
+        var n = 0
+        for u in subject.units { for x in u.lessons { n += 1; if x.id == l.id { return n } } }
+        return n
     }
 }
 
@@ -77,53 +87,79 @@ struct LessonRow: View {
     let lesson: Lesson
     let number: Int
     let selected: Bool
+    var isNext = false
 
     var body: some View {
         let key = LessonKey.make(subject.id, lesson.id)
         let p = model.progress(key)
-        let isNext = model.core?.suggestedLesson(in: subject.id) == key && !p.status.isComplete
+        let done = p.status == .passed || p.status == .done
+        let tag: String = {
+            switch p.status {
+            case .passed: return subject.hasTests ? (p.bestScore.map { AR.n(Int($0.rounded())) + "٪" } ?? "") : "خلص"
+            case .done: return "خلص"
+            case .exempt: return "مُعفى"
+            case .notStarted: return isNext ? "التالي" : ""
+            }
+        }()
         Button { model.open(lessonKey: key) } label: {
             HStack(spacing: 12) {
-                mark(p.status)
+                ZStack {
+                    if done {
+                        Circle().fill(Moj.tealButton)
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                    } else if p.status == .exempt {
+                        Circle().fill(Moj.mint)
+                        Circle().strokeBorder(Moj.tealDeep, lineWidth: 1.5)
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Moj.tealDeep)
+                    } else if selected {
+                        Circle().fill(Moj.primary)
+                        Text(AR.n(number)).font(MojFont.text(12.5, .semibold)).foregroundStyle(Moj.onPrimary)
+                    } else {
+                        Circle().strokeBorder(Moj.outline, lineWidth: 1.5)
+                        Text(AR.n(number)).font(MojFont.text(12.5, .semibold)).foregroundStyle(Moj.inkSecondary)
+                    }
+                }
+                .frame(width: 28, height: 28)
                 Text(lesson.title)
-                    .font(MojFont.text(15, selected ? .semibold : .regular))
-                    .foregroundStyle(p.status == .exempt ? Moj.muted : Moj.ink)
+                    .font(MojFont.text(14.5, selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Moj.ink : Moj.inkSecondary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if p.status == .passed, let s = p.bestScore {
-                    Text(AR.percent(s)).mojText(13, .medium, Moj.tealText)
-                } else if isNext {
-                    Chip(text: "التالي")
+                if !tag.isEmpty {
+                    Text(tag).font(MojFont.text(13)).foregroundStyle(done || p.status == .exempt ? Moj.tealText : Moj.ink)
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 16).fill(selected ? Moj.mint : Color.clear))
+            .padding(.horizontal, 8).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? Moj.mint : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(lesson.title)، \(statusText(p.status))")
     }
 
-    @ViewBuilder private func mark(_ s: LessonStatus) -> some View {
-        ZStack {
-            switch s {
-            case .notStarted:
-                Circle().strokeBorder(Moj.outline, lineWidth: 1.5)
-                Text(AR.n(number)).font(MojFont.text(13, .semibold)).foregroundStyle(Moj.inkSecondary)
-            case .passed, .done:
-                Circle().fill(Moj.tealButton)
-                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-            case .exempt:
-                Circle().fill(Moj.track)
-                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Moj.muted)
-            }
-        }
-        .frame(width: 30, height: 30)
-        .overlay(selected && s == .notStarted ? Circle().strokeBorder(Moj.ink, lineWidth: 2) : nil)
-    }
-
     private func statusText(_ s: LessonStatus) -> String {
         switch s { case .notStarted: return "ما خلص"; case .passed: return "ناجح"; case .done: return "خلص"; case .exempt: return "مُعفى" }
+    }
+}
+
+/// زر بشكل كبسولة داخل شريط (الحاسبة، المنهج...). المختار mint.
+struct PillButton: View {
+    var title: String
+    var on: Bool
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(MojFont.text(14, on ? .medium : .regular))
+                .foregroundStyle(on ? Moj.tealDeep : Moj.muted)
+                .lineLimit(1)
+                .padding(.horizontal, 16).frame(height: 38)
+                .background(Capsule().fill(on ? Moj.mint : Color.clear))
+                .contentShape(Capsule())
+                .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -134,28 +170,30 @@ struct LessonPane: View {
     @State private var pdf = PDFController()
     @State private var gate: WebGate?
     @State private var loadFailed = false
+    @State private var searching = false
 
     var key: String { ref.key }
 
     var body: some View {
-        @Bindable var model = model
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             header
-            if model.dueCount > 0 && !model.dueBannerHidden { dueBanner }
-            ZStack(alignment: .bottomTrailing) {
-                Group {
-                    if model.mode == .pdf { pdfPane } else { webPane }
-                }
-                HStack(alignment: .bottom, spacing: 14) {
-                    if model.calcOpen { CalculatorPanel().transition(.scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity)) }
-                    if model.notesOpen { ScratchpadPanel(lessonKey: key, title: ref.lesson.title).transition(.scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity)) }
-                }
-                .padding(16)
+            if model.dueCount > 0 && !model.dueBannerHidden && ref.subject.hasTests { dueBanner }
+            Group {
+                if model.mode == .pdf { pdfPane } else { webPane }
             }
-            .animation(Motion.out(0.5), value: model.calcOpen)
-            .animation(Motion.out(0.5), value: model.notesOpen)
+            .frame(maxHeight: .infinity)
             bottomBar
         }
+        .overlay(alignment: .topTrailing) {
+            VStack(alignment: .trailing, spacing: 12) {
+                if model.calcOpen { CalculatorPanel().transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity)) }
+                if model.notesOpen { ScratchpadPanel(lessonKey: key, title: ref.lesson.title).transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity)) }
+            }
+            .padding(.top, 70)
+            .padding(.bottom, 80)
+        }
+        .animation(Motion.out(0.5), value: model.calcOpen)
+        .animation(Motion.out(0.5), value: model.notesOpen)
         .onAppear(perform: setup)
         .onChange(of: model.mode) { _, m in
             model.markTransition()
@@ -182,49 +220,82 @@ struct LessonPane: View {
 
     // MARK: الرأس
 
-    private var header: some View {
-        @Bindable var model = model
-        let unitIndex = (ref.subject.units.firstIndex(of: ref.unit) ?? 0) + 1
-        let lessonIndex = (ref.unit.lessons.firstIndex(of: ref.lesson) ?? 0) + 1
+    private var meta: String {
+        var parts = [ref.subject.name, ref.unit.title]
+        if pdf.pageCount > 1 { parts.append("صفحات \(pdf.label(0)) إلى \(pdf.label(pdf.pageCount - 1))") }
+        else if pdf.pageCount == 1 { parts.append("صفحة \(pdf.label(0))") }
+        return parts.joined(separator: "، ")
+    }
+
+    private var chipText: String {
         let p = model.progress(key)
-        return HStack(alignment: .bottom, spacing: 16) {
+        let st = model.settings
+        if ref.subject.hasTests {
+            if p.status == .passed, let b = p.bestScore { return "نجحت فيه بـ\(AR.n(Int(b.rounded())))٪، تقدر تعيد الاختبار في أي وقت" }
+            if p.status == .exempt { return "مُعفى من الشخص الثاني، تقدر تختبر لو تبي" }
+            return "بعده اختبار، النجاح فوق \(AR.n(Int(st.passAbovePercent)))٪"
+        }
+        if p.status.isComplete { return "خلّصت هذا الدرس" }
+        return "مادة بدون اختبارات، اقعد \(AR.n(Int(st.secondsPerPage))) ثانية على كل صفحة"
+    }
+
+    private var header: some View {
+        HStack(alignment: .bottom, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("الوحدة \(AR.n(unitIndex)): \(ref.unit.title)، الدرس \(AR.n(lessonIndex))").mojText(14, .regular, Moj.muted)
-                HStack(spacing: 12) {
-                    Text(ref.lesson.title).mojDisplay(30, .bold).lineLimit(1)
-                    switch p.status {
-                    case .passed: Chip(text: "ناجح \(p.bestScore.map(AR.percent) ?? "")")
-                    case .done: Chip(text: "خلص")
-                    case .exempt: Chip(text: "مُعفى", fill: Moj.track, color: Moj.inkSecondary)
-                    case .notStarted: EmptyView()
+                Text(meta).mojText(13, .regular, Moj.muted).lineLimit(1)
+                Text(ref.lesson.title).mojDisplay(30, .bold).lineLimit(1).minimumScaleFactor(0.7)
+                Text(chipText).mojText(13, .regular, Moj.inkSecondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(Capsule().fill(Moj.surface))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    PillButton(title: "الحاسبة", on: model.calcOpen) { model.calcOpen.toggle(); model.markTransition() }
+                    PillButton(title: "المسودة", on: model.notesOpen) { model.notesOpen.toggle(); model.markTransition() }
+                    PillButton(title: model.reading ? "إنهاء وضع القراءة" : "وضع القراءة", on: model.reading) {
+                        withAnimation(Motion.out(0.5)) { model.reading.toggle() }
+                        model.markTransition()
                     }
                 }
+                .padding(4)
+                .mojCard(radius: 999)
+                HStack(spacing: 2) {
+                    PillButton(title: "المنهج", on: model.mode == .pdf) { withAnimation(Motion.tab) { model.mode = .pdf } }
+                    PillButton(title: "الشروحات", on: model.mode == .web) { withAnimation(Motion.tab) { model.mode = .web } }
+                }
+                .padding(4)
+                .mojCard(radius: 999)
             }
-            Spacer()
-            HStack(spacing: 2) {
-                Button("الحاسبة") { model.calcOpen.toggle(); model.markTransition() }.buttonStyle(.moj(model.calcOpen ? .soft : .ghost, size: 14, height: 38))
-                Button("المسودة") { model.notesOpen.toggle(); model.markTransition() }.buttonStyle(.moj(model.notesOpen ? .soft : .ghost, size: 14, height: 38))
-                Button(model.reading ? "إنهاء وضع القراءة" : "وضع القراءة") { model.reading.toggle(); model.markTransition() }
-                    .buttonStyle(.moj(model.reading ? .soft : .ghost, size: 14, height: 38))
-            }
-            .padding(4)
-            .mojCard(radius: 999)
-            Segmented(options: [(AppModel.StudyMode.pdf, "المنهج"), (.web, "الشروحات")], selection: $model.mode)
+            .fixedSize()
         }
-        .reveal()
+        .reveal(0.18)
     }
 
     private var dueBanner: some View {
-        HStack(spacing: 12) {
-            Circle().fill(Moj.mistakeDot).frame(width: 10, height: 10)
-            Text("عندك \(AR.n(model.dueCount)) \(model.dueCount <= 10 && model.dueCount > 2 ? "أسئلة" : "سؤال") حان وقت مراجعتها في «أخطائي»").mojText(15, .medium, Moj.mistakeText)
-            Spacer()
-            Button("راجعها") { model.beginReview(all: false) }.buttonStyle(.moj(.primary, size: 14, height: 38))
-            Button { model.dueBannerHidden = true } label: { Image(systemName: "xmark") }
-                .buttonStyle(.mojGhost).accessibilityLabel("إخفاء")
+        let n = model.dueCount
+        let word = n == 1 ? "سؤال واحد" : n == 2 ? "سؤالين" : (n <= 10 ? "\(AR.n(n)) أسئلة" : "\(AR.n(n)) سؤال")
+        return HStack(spacing: 12) {
+            Circle().fill(Moj.mistakeDot).frame(width: 8, height: 8)
+            Text("عندك \(word) حان وقت مراجعتها في «أخطائي»").mojText(14, .regular, Moj.mistakeText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { model.beginReview(all: false) } label: {
+                Text("راجعها").mojText(13.5, .regular, Moj.mistakeText)
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                    .background(Capsule().fill(Moj.surface))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            Button { withAnimation(Motion.out(0.4)) { model.dueBannerHidden = true } } label: {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Moj.mistakeText)
+                    .frame(width: 32, height: 32).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("إخفاء")
         }
-        .padding(.horizontal, 18).padding(.vertical, 8)
-        .background(Capsule().fill(Moj.mistakeBg))
+        .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Moj.mistakeBg))
         .reveal()
     }
 
@@ -235,32 +306,23 @@ struct LessonPane: View {
             if !model.reading && pdf.pageCount > 0 {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(spacing: 6) {
+                        VStack(spacing: 10) {
                             ForEach(0..<pdf.pageCount, id: \.self) { i in
-                                let secs = model.core?.secondsOnPage(lessonKey: key, index: i) ?? 0
-                                let read = secs >= model.settings.secondsPerPage
-                                Button { pdf.go(i) } label: {
-                                    VStack(spacing: 2) {
-                                        Text(pdf.label(i)).font(MojFont.text(14, i == pdf.index ? .bold : .regular))
-                                        Circle().fill(read ? Moj.teal : Color.clear).frame(width: 5, height: 5)
-                                    }
-                                    .foregroundStyle(i == pdf.index ? Moj.onPrimary : Moj.inkSecondary)
-                                    .frame(width: 52, height: 48)
-                                    .background(RoundedRectangle(cornerRadius: 14).fill(i == pdf.index ? Moj.primary : Moj.surface))
-                                }
-                                .buttonStyle(.plain)
-                                .id(i)
-                                .accessibilityLabel("صفحة \(pdf.label(i))\(read ? "، مقروءة" : "")")
+                                PageThumb(pdf: pdf, index: i,
+                                          read: (model.core?.secondsOnPage(lessonKey: key, index: i) ?? 0) >= model.settings.secondsPerPage)
+                                    .id(i)
                             }
                         }
-                        .padding(10)
+                        .padding(.horizontal, 12).padding(.vertical, 14)
                     }
-                    .frame(width: 76)
+                    .scrollIndicators(.never)
+                    .frame(width: 86)
                     .background(Moj.surfaceSoft)
                     .onChange(of: pdf.index) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
                 }
+                .transition(.move(edge: .leading).combined(with: .opacity))
             }
-            VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
                 if loadFailed {
                     VStack(spacing: 10) {
                         Image(systemName: "doc.badge.exclamationmark").font(.system(size: 36)).foregroundStyle(Moj.muted)
@@ -270,47 +332,66 @@ struct LessonPane: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     PDFLessonView(controller: pdf, startIndex: pdf.index)
+                        .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 64)
                 }
-                pdfControls
+                pdfControls.padding(.bottom, 12)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .mojCard()
-        .reveal(0.06)
+        .reveal(0.24)
     }
 
     private var pdfControls: some View {
         @Bindable var pdf = pdf
-        return HStack(spacing: 6) {
-            Button { pdf.prev() } label: { Image(systemName: "chevron.right") }.buttonStyle(.mojGhost).accessibilityLabel("الصفحة السابقة")
+        return HStack(spacing: 2) {
+            ghostIcon("chevron.right", "الصفحة السابقة") { pdf.prev() }
                 .keyboardShortcut(.leftArrow, modifiers: [])
-            Text("صفحة \(pdf.printedLabel) \(AR.n(pdf.index + 1)) من \(AR.n(pdf.pageCount))")
-                .mojText(14, .medium, Moj.inkSecondary).monospacedDigit()
-            Button { pdf.next() } label: { Image(systemName: "chevron.left") }.buttonStyle(.mojGhost).accessibilityLabel("الصفحة التالية")
+            Text("صفحة \(AR.n(pdf.index + 1)) من \(AR.n(pdf.pageCount)) في الدرس، ص \(pdf.printedLabel)")
+                .mojText(13.5, .regular, Moj.inkSecondary).monospacedDigit().lineLimit(1)
+                .padding(.horizontal, 6)
+            ghostIcon("chevron.left", "الصفحة التالية") { pdf.next() }
                 .keyboardShortcut(.rightArrow, modifiers: [])
-            Divider().frame(height: 22)
-            Button { pdf.zoomOut() } label: { Image(systemName: "minus") }.buttonStyle(.mojGhost).accessibilityLabel("تصغير")
-            Button { pdf.zoomIn() } label: { Image(systemName: "plus") }.buttonStyle(.mojGhost).accessibilityLabel("تكبير")
-            Button("ملاءمة العرض") { pdf.fitWidth() }.buttonStyle(.moj(.ghost, size: 14, height: 36))
-            Spacer()
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Moj.muted)
-                TextField("بحث في الدرس", text: $pdf.searchText)
-                    .textFieldStyle(.plain)
-                    .font(MojFont.text(14))
-                    .frame(width: 160)
-                    .onSubmit { pdf.search() }
-                    .modifier(NoWritingTools())
-                if !pdf.searchText.isEmpty {
-                    Text(AR.n(pdf.searchHits)).mojText(13, .regular, Moj.muted)
+            Rectangle().fill(Moj.line).frame(width: 1, height: 20)
+            ghostIcon("minus", "تصغير") { pdf.zoomOut() }
+            ghostIcon("plus", "تكبير") { pdf.zoomIn() }
+            Button { pdf.fitWidth() } label: {
+                Text("ملاءمة العرض").mojText(13.5).padding(.horizontal, 10).frame(height: 36).contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            if searching {
+                HStack(spacing: 6) {
+                    TextField("بحث في الدرس", text: $pdf.searchText)
+                        .textFieldStyle(.plain)
+                        .font(MojFont.text(13.5))
+                        .frame(width: 140)
+                        .onSubmit { pdf.search() }
+                        .modifier(NoWritingTools())
+                    if !pdf.searchText.isEmpty { Text(AR.n(pdf.searchHits)).mojText(13, .regular, Moj.muted) }
+                }
+                .padding(.horizontal, 12).frame(height: 32)
+                .background(Capsule().fill(Moj.surfaceSoft))
+            }
+            ghostIcon(searching ? "xmark" : "magnifyingglass", "بحث في الدرس") {
+                withAnimation(Motion.out(0.3)) {
+                    searching.toggle()
+                    if !searching { pdf.searchText = ""; pdf.search() }
                 }
             }
-            .padding(.horizontal, 12).frame(height: 36)
-            .background(Capsule().fill(Moj.surfaceSoft))
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(Moj.surface)
-        .overlay(alignment: .top) { Rectangle().fill(Moj.line).frame(height: 1) }
+        .padding(4)
+        .fixedSize()
+        .mojCard(radius: 999)
+    }
+
+    private func ghostIcon(_ name: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Moj.ink)
+                .frame(width: 36, height: 36).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     // MARK: الشروحات
@@ -320,29 +401,36 @@ struct LessonPane: View {
         return VStack(spacing: 0) {
             if let gate {
                 HStack(spacing: 6) {
-                    Button { gate.webView?.goBack() } label: { Image(systemName: "arrow.right") }.buttonStyle(.mojGhost)
-                        .disabled(!gate.canGoBack).accessibilityLabel("رجوع")
-                    Button { gate.webView?.goForward() } label: { Image(systemName: "arrow.left") }.buttonStyle(.mojGhost)
-                        .disabled(!gate.canGoForward).accessibilityLabel("تقدم")
-                    Button { gate.webView?.reload() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.mojGhost).accessibilityLabel("تحديث")
-                    Button("صفحة الدرس") { if let u = lessonURL { gate.webView?.load(URLRequest(url: u)) } }
-                        .buttonStyle(.moj(.soft, size: 14, height: 36)).disabled(lessonURL == nil)
-                    HStack(spacing: 6) {
-                        Image(systemName: "lock.fill").font(.system(size: 11))
-                        Text(gate.currentHost.isEmpty ? (lessonURL?.host ?? "") : gate.currentHost).font(MojFont.text(13)).lineLimit(1)
+                    ghostIcon("arrow.right", "رجوع") { gate.webView?.goBack() }.disabled(!gate.canGoBack).opacity(gate.canGoBack ? 1 : 0.4)
+                    ghostIcon("arrow.left", "تقدم") { gate.webView?.goForward() }.disabled(!gate.canGoForward).opacity(gate.canGoForward ? 1 : 0.4)
+                    ghostIcon("arrow.clockwise", "تحديث") { gate.webView?.reload() }
+                    Button { if let u = lessonURL { gate.webView?.load(URLRequest(url: u)) } } label: {
+                        Text("صفحة الدرس").mojText(13.5, .regular, Moj.tealDeep)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Capsule().fill(Moj.mint)).contentShape(Capsule())
                     }
-                    .foregroundStyle(Moj.muted)
-                    .padding(.horizontal, 12).frame(height: 32)
-                    .background(Capsule().fill(Moj.surfaceSoft))
-                    Spacer()
+                    .buttonStyle(.plain).disabled(lessonURL == nil)
+                    HStack(spacing: 8) {
+                        Image(systemName: "lock").font(.system(size: 12, weight: .semibold)).foregroundStyle(Moj.tealText)
+                        Text(gate.currentHost.isEmpty ? (lessonURL?.host ?? "") : gate.currentHost)
+                            .mojText(13.5, .regular, Moj.inkSecondary).lineLimit(1)
+                            .environment(\.layoutDirection, .leftToRight)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Capsule().fill(Moj.surface))
                     if let blocked = gate.blockedHost {
-                        Text("\(blocked) مو مسموح").mojText(13, .medium, Moj.mistakeText)
+                        Text("\(blocked) مو مسموح").mojText(13, .regular, Moj.mistakeText)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Capsule().fill(Moj.mistakeBg))
                     } else {
-                        Text("الموقع الوحيد المسموح").mojText(13, .regular, Moj.muted)
+                        Text("الموقع الوحيد المسموح").mojText(13, .regular, Moj.tealDeep)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Capsule().fill(Moj.mint))
                     }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .overlay(alignment: .bottom) { Rectangle().fill(Moj.line).frame(height: 1) }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .background(Moj.surfaceSoft)
                 if lessonURL == nil {
                     Text("ما فيه رابط شرح لهذا الدرس").mojText(16, .regular, Moj.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -350,6 +438,7 @@ struct LessonPane: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Moj.surface)
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .mojCard()
@@ -365,47 +454,123 @@ struct LessonPane: View {
         let remainingPages = hasTests ? 0 : model.pagesRemaining(key)
         let ready = hasTests || remainingPages == 0
         let label: String = {
-            if !hasTests { return p.status.isComplete ? "خلص الدرس" : (remainingPages > 0 ? "باقي \(remainingPages == 1 ? "صفحة" : (remainingPages == 2 ? "صفحتين" : AR.n(remainingPages) + " صفحات"))" : "خلّصت الدرس") }
+            if !hasTests {
+                if p.status.isComplete { return "خلّصته من قبل" }
+                if remainingPages > 0 { return "خلّصت الدرس، باقي \(remainingPages == 1 ? "صفحة" : (remainingPages == 2 ? "صفحتين" : AR.n(remainingPages) + " صفحات"))" }
+                return "خلّصت الدرس"
+            }
             return p.status == .passed ? "أعد الاختبار" : "جاهز للاختبار"
         }()
-        return HStack(spacing: 18) {
-            VStack(alignment: .leading, spacing: 6) {
+        let disabled = !ready || (!hasTests && p.status.isComplete) || model.state.phase != .studying
+        let core = model.core
+        let tide = (core?.isIdleForBreak ?? false) ? 0 : max(0, min(1, 1 - (core?.breakRemaining ?? 0) / max(1, core?.breakThreshold ?? 3000)))
+        return HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 1) {
                 if let g = goal {
-                    HStack {
-                        Text("هدف الساعة: \(AR.n(min(g.readPages, g.targetPages))) من \(AR.n(g.targetPages)) صفحات").mojText(15, .semibold)
-                        if g.achieved { Image(systemName: "checkmark.seal.fill").foregroundStyle(Moj.tealText).transition(.scale) }
+                    HStack(spacing: 6) {
+                        Text("هدف الساعة: \(AR.n(min(g.readPages, g.targetPages))) من \(AR.n(g.targetPages)) صفحات").mojText(13, .regular, Moj.muted)
+                        if g.achieved { Image(systemName: "checkmark.seal.fill").font(.system(size: 12)).foregroundStyle(Moj.tealText).transition(.scale) }
                     }
-                    Text(goalText(g)).mojText(13, .regular, Moj.muted)
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Moj.track)
-                            Capsule().fill(Moj.teal).frame(width: geo.size.width * min(1, Double(g.readPages) / Double(max(1, g.targetPages))))
-                                .animation(.linear(duration: 1), value: g.readPages)
-                        }
-                    }
-                    .frame(height: 8)
-                    .environment(\.layoutDirection, .rightToLeft)
+                    Text(goalText(g)).mojText(15.5).lineLimit(1)
+                } else {
+                    Text("هدف الساعة").mojText(13, .regular, Moj.muted)
+                    Text("اقرأ من «\(ref.lesson.title)»").mojText(15.5).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 if hasTests { model.beginTest(lessonKey: key) } else { model.markDone(key) }
             } label: {
-                HStack(spacing: 8) { Text(label); Image(systemName: "chevron.left") }
+                HStack(spacing: 10) {
+                    Text(label)
+                    Image(systemName: "chevron.left").font(.system(size: 15, weight: .bold))
+                }
             }
-            .buttonStyle(.moj(hasTests || !p.status.isComplete ? .teal : .soft, size: 17, height: 54))
-            .disabled(!ready || (!hasTests && p.status.isComplete) || model.state.phase != .studying)
-            .overlay(ShineOnce(active: ready && !p.status.isComplete))
+            .buttonStyle(CTAStyle())
+            .disabled(disabled)
+            .overlay(ShineOnce(active: !disabled && !p.status.isComplete))
         }
-        .padding(.horizontal, 22).padding(.vertical, 14)
-        .mojCard()
-        .reveal(0.12)
+        .padding(.leading, 20).padding(.trailing, 10).padding(.vertical, 10)
+        .background(alignment: .leading) {
+            GeometryReader { g in
+                Rectangle().fill(Moj.tide).frame(width: g.size.width * tide)
+                    .animation(.linear(duration: 1), value: tide)
+            }
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .clipShape(Capsule())
+        .mojCard(radius: 999)
+        .reveal(0.3)
     }
 
     private func goalText(_ g: HourGoal) -> String {
         if g.achieved { return "حققت هدف هذي الساعة" }
-        let name = g.lessonKey.flatMap { model.catalog?.lesson(key: $0)?.lesson.title }
-        return "اقرأ \(AR.n(g.targetPages)) صفحات" + (name.map { " من «\($0)»" } ?? "")
+        let name = g.lessonKey.flatMap { model.catalog?.lesson(key: $0)?.lesson.title } ?? ref.lesson.title
+        let n = g.targetPages
+        return "اقرأ \(n == 1 ? "صفحة" : n == 2 ? "صفحتين" : AR.n(n) + " صفحات") من \(name)"
+    }
+}
+
+/// صورة مصغّرة لصفحة في شريط الصفحات.
+struct PageThumb: View {
+    let pdf: PDFController
+    let index: Int
+    let read: Bool
+    @State private var image: NSImage?
+
+    var body: some View {
+        let on = index == pdf.index
+        Button { pdf.go(index) } label: {
+            ZStack(alignment: .topTrailing) {
+                if let image {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                Text(pdf.label(index)).font(MojFont.text(12)).foregroundStyle(Moj.muted)
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(image == nil ? 0 : 0.85)))
+                    .padding(6)
+                if read {
+                    Circle().fill(Moj.teal).frame(width: 6, height: 6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(6)
+                }
+            }
+            .frame(height: 96)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? Color.white : Moj.track))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Moj.tealButton : Color.clear, lineWidth: 2))
+            .shadow(color: on ? Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.25)) : .clear, radius: 7, y: 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("صفحة \(pdf.label(index))\(read ? "، مقروءة" : "")")
+        .task(id: index) {
+            guard image == nil, let page = pdf.lesson?.document.page(at: index) else { return }
+            image = page.thumbnail(of: CGSize(width: 124, height: 168), for: .mediaBox)
+        }
+    }
+}
+
+/// زر الاختبار الكبير: El Messiri ١٨، خلفية الأزرار الرئيسية، ومعطّل = رمادي.
+struct CTAStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { CTABody(configuration: configuration) }
+    private struct CTABody: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .font(MojFont.display(18, .semibold))
+                .foregroundStyle(enabled ? Moj.onPrimary : Moj.inkSecondary)
+                .lineLimit(1)
+                .padding(.horizontal, 26).frame(height: 54)
+                .background(Capsule().fill(enabled ? Moj.primary : Moj.track))
+                .shadow(color: enabled ? Color(nsColor: NSColor(hex: 0x0B2E33, alpha: 0.5)) : .clear, radius: 14, y: 12)
+                .contentShape(Capsule())
+                .fixedSize()
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(Motion.out(0.3), value: configuration.isPressed)
+        }
     }
 }
 

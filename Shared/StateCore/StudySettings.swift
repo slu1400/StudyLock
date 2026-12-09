@@ -24,6 +24,10 @@ public struct StudySettings: Codable, Hashable, Sendable {
     public var lockoutMinutes: [Double] = [15, 60, 240, 1440]
     public var guardianSessionSeconds: Double = 120
     public var nightIdleMinutes: Double = 5
+    /// بعد كم دقيقة بدون أي استجابة يطلع سؤال «لسه تذاكر؟» ويوقف حسبان المذاكرة.
+    public var presenceIdleMinutes: Double = 10
+    /// أقصى وقت ينحسب والشاشة مطفية أو الجهاز مقفل، بعده يوقف العداد.
+    public var screenOffMaxMinutes: Double = 120
 
     public init() {}
 
@@ -52,6 +56,8 @@ public struct StudySettings: Codable, Hashable, Sendable {
         lockoutMinutes = try v(.lockoutMinutes, d.lockoutMinutes)
         guardianSessionSeconds = try v(.guardianSessionSeconds, d.guardianSessionSeconds)
         nightIdleMinutes = try v(.nightIdleMinutes, d.nightIdleMinutes)
+        presenceIdleMinutes = try v(.presenceIdleMinutes, d.presenceIdleMinutes)
+        screenOffMaxMinutes = try v(.screenOffMaxMinutes, d.screenOffMaxMinutes)
     }
 
     /// بداية اليوم بالثواني من منتصف الليل (٤ الفجر = ١٤٤٠٠).

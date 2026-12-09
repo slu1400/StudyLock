@@ -7,14 +7,27 @@ struct MainShell: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
-            let compact = w < 900 || model.reading
+            let focusing = model.reading && isSubject
+            let compact = w < 900
             let narrow = w < 700
             HStack(spacing: 0) {
-                AppSidebar(compact: compact)
-                    .frame(width: compact ? 72 : 220)
-                Rectangle().fill(Moj.line).frame(width: 1)
+                if !focusing {
+                    AppSidebar(compact: compact)
+                        .frame(width: compact ? 72 : 220)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    Rectangle().fill(Moj.line).frame(width: 1)
+                }
                 VStack(spacing: 0) {
-                    Toolbar(narrow: narrow)
+                    if focusing {
+                        FocusExitBar().padding(.top, 10).padding(.bottom, 6)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    } else {
+                        Toolbar(narrow: narrow)
+                    }
+                    if model.state.studyPaused == true && model.state.phase.isLocked {
+                        StudyPausedBanner().padding(.horizontal, 24).padding(.bottom, 10)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     Group {
                         switch model.tab {
                         case .today:
@@ -42,9 +55,14 @@ struct MainShell: View {
                 .frame(maxWidth: .infinity)
             }
             .animation(Motion.out(0.5), value: compact)
+            .animation(Motion.out(0.5), value: focusing)
+            .animation(Motion.out(0.4), value: model.state.studyPaused)
         }
         .environment(\.mojTint, currentTint)
+        .onChange(of: model.tab) { _, _ in if model.reading { model.focus = false } }
     }
+
+    private var isSubject: Bool { if case .subject = model.tab { return true }; return false }
 
     private var currentTint: MojTint {
         if case .subject(let id) = model.tab { return SubjectStyle.tint(id) }
@@ -106,12 +124,16 @@ struct AppSidebar: View {
 
             StatusCluster(vertical: compact)
                 .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-            HStack {
+            let gear = compact ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))
+            gear {
                 IconButton(icon: "gearshape", label: "المظهر والخط", on: showSettings, size: 36) { showSettings.toggle() }
                     .popover(isPresented: $showSettings, arrowEdge: .trailing) {
                         AppearanceSettings().padding(18).frame(width: 300)
                             .environment(\.layoutDirection, .rightToLeft)
                     }
+                IconButton(icon: "lock", label: "لوحة الشخص الثاني", size: 36) {
+                    model.showGuardian = true; model.onWindowModeChange?()
+                }
                 if !compact { Spacer() }
             }
             .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
@@ -260,33 +282,14 @@ struct Toolbar: View {
                     .id(tint.solidHex)
             }
             HStack(spacing: 8) {
-                IconButton(icon: "lock", label: "لوحة الشخص الثاني") {
-                    model.showGuardian = true; model.onWindowModeChange?()
-                }
                 IconButton(icon: "magnifyingglass", label: "بحث في الدروس والأسئلة", on: model.searchOpen) {
                     withAnimation(Motion.out(0.4)) { model.searchOpen.toggle() }
                     model.markTransition()
                 }
                 .keyboardShortcut("f", modifiers: .command)
-                if isSubject {
-                    Rectangle().fill(Moj.line).frame(width: 1, height: 24)
-                    if hasFormulas {
-                        IconButton(icon: "function", label: "ورقة القوانين", on: model.formulasOpen) {
-                            model.formulasOpen.toggle(); model.markTransition()
-                        }
-                    }
-                    IconButton(icon: "plus.forwardslash.minus", label: "الحاسبة", on: model.calcOpen) {
-                        model.calcOpen.toggle(); model.markTransition()
-                    }
-                    IconButton(icon: "pencil.tip", label: "المسودة", on: model.notesOpen) {
-                        model.notesOpen.toggle(); model.markTransition()
-                    }
-                    IconButton(icon: model.reading ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                               label: model.reading ? "إنهاء وضع القراءة" : "وضع القراءة", on: model.reading) {
-                        withAnimation(Motion.out(0.5)) { model.reading.toggle() }
-                        model.markTransition()
-                    }
-                    Rectangle().fill(Moj.line).frame(width: 1, height: 24)
+                ToolsMenuButton()
+                if model.state.phase == .studying && model.state.studyPaused != true {
+                    IconButton(icon: "pause.circle", label: "وقفت مذاكرة") { model.stopStudying() }
                 }
                 MealButton()
                 BreakCapsule()
@@ -299,10 +302,6 @@ struct Toolbar: View {
     }
 
     private var isSubject: Bool { if case .subject = model.tab { return true }; return false }
-    private var hasFormulas: Bool {
-        if case .subject(let id) = model.tab { return !FormulaSheets.sections(for: id).isEmpty }
-        return false
-    }
 
     @ViewBuilder private var title: some View {
         switch model.tab {
@@ -460,5 +459,105 @@ struct MealConfirmView: View {
         .padding(32)
         .frame(width: 420)
         .mojCard()
+    }
+}
+
+// MARK: - الأدوات تحت زر واحد
+
+/// زر «الأدوات»: الحاسبة والملاحظات والقوانين والموسيقى ووضع التركيز، بدل خمس أزرار في الشريط.
+struct ToolsMenuButton: View {
+    @Environment(AppModel.self) private var model
+    @State private var open = false
+
+    var body: some View {
+        let anyOpen = model.floats.values.contains { $0.open }
+        IconButton(icon: "square.grid.2x2", label: "الأدوات", on: open || anyOpen) { open.toggle() }
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                ToolsGrid { open = false }
+                    .environment(\.layoutDirection, .rightToLeft)
+            }
+    }
+}
+
+struct ToolsGrid: View {
+    @Environment(AppModel.self) private var model
+    var dismiss: () -> Void
+
+    private var subjectId: String? { if case .subject(let id) = model.tab { return id }; return nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("الأدوات").mojText(13, .medium, Moj.muted)
+            LazyVGrid(columns: [GridItem(.fixed(118), spacing: 8), GridItem(.fixed(118), spacing: 8)], spacing: 8) {
+                tile(.calculator)
+                tile(.notes)
+                tile(.formulas)
+                tile(.music)
+                if subjectId != nil {
+                    toolTile(icon: "arrow.up.left.and.arrow.down.right", title: "وضع التركيز", on: model.reading) {
+                        model.focus = true; dismiss()
+                    }
+                }
+                if model.state.phase == .studying {
+                    toolTile(icon: "pause.circle", title: model.state.studyPaused == true ? "رجعت أذاكر" : "وقفت مذاكرة",
+                             on: model.state.studyPaused == true) {
+                        if model.state.studyPaused == true { model.resumeStudying() } else { model.stopStudying() }
+                        dismiss()
+                    }
+                }
+            }
+            Text("الأدوات تتحرك بالسحب من عنوانها، وتصغر لأيقونة، وتبقى فوق كل شي").mojText(12.5, .regular, Moj.faint)
+                .frame(width: 244, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+    }
+
+    private func tile(_ t: FloatTool) -> some View {
+        toolTile(icon: t.icon, title: t.title, on: model.floats[t]?.open ?? false) {
+            model.toggleTool(t)
+            dismiss()
+        }
+    }
+
+    private func toolTile(icon: String, title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(on ? Moj.onPrimary : Moj.tealText)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(on ? Moj.primary : Moj.mint))
+                Text(title).mojText(13.5, on ? .medium : .regular).lineLimit(1)
+            }
+            .frame(width: 118, height: 92)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.surfaceSoft))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PressScale(scale: 0.96))
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// وضع التركيز: شريط صغير فوق الملف أو الموقع، فيه البريك وزر الخروج.
+struct FocusExitBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "scope").font(.system(size: 14)).foregroundStyle(Moj.tealText)
+            Text("وضع التركيز").mojText(14, .medium)
+            ToolsMenuButton()
+            BreakCapsule()
+            Button { model.focus = false } label: {
+                Label("اطلع من التركيز", systemImage: "arrow.down.right.and.arrow.up.left")
+            }
+            .buttonStyle(.moj(.primary, size: 14, height: 40))
+            .keyboardShortcut(.escape, modifiers: [])
+        }
+        .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 4)
+        .mojCard(radius: 999)
+        .fixedSize()
+        .frame(maxWidth: .infinity)
     }
 }

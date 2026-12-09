@@ -8,7 +8,7 @@ struct RootView: View {
     var body: some View {
         ZStack {
             AmbientBackground()
-            content
+            content.padding(.top, model.topInset)
             overlays
         }
         .id("\(prefs.fontSet.rawValue)-\(prefs.textSize.rawValue)")
@@ -86,6 +86,9 @@ struct RootView: View {
                 .allowsHitTesting(false)
                 .transition(.move(edge: .top).combined(with: .opacity))
         }
+        if model.state.phase.isLocked && !model.showGuardian && model.awayTransition == .none {
+            FloatingLayer().padding(.top, model.topInset)
+        }
         if let key = model.reportingQuestion {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.reportingQuestion = nil }
             ReportQuestionView(questionKey: key)
@@ -96,6 +99,10 @@ struct RootView: View {
         case .none: EmptyView()
         }
         if model.isNight { NightView().transition(.opacity) }
+        if model.state.phase == .studying && model.state.idlePromptAt != nil && model.test == nil && !model.showGuardian {
+            Color.black.opacity(0.4).ignoresSafeArea()
+            PresencePrompt().transition(.scale(scale: 0.96).combined(with: .opacity))
+        }
         #if DEV_ESCAPE
         if model.showDevPanel { DevPanel().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(24) }
         #endif

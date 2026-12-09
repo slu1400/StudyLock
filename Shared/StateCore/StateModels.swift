@@ -167,6 +167,16 @@ public struct CoreState: Codable, Sendable {
     public var lastLessonKey: String?
     /// الهدف اليومي اللي يحدده الطالب.
     public var dailyGoal: DailyGoal?
+    /// الطالب ضغط «وقفت مذاكرة»: الجهاز يبقى مقفل بس العداد ما يحسب.
+    public var studyPaused: Bool?
+    /// وقت ظهور سؤال «لسه تذاكر؟» (بعد ١٠ دقائق بدون استجابة). العداد واقف لين يجاوب.
+    public var idlePromptAt: Date?
+    /// الشاشة مطفية أو الجهاز مقفل من هذا الوقت: العداد يكمّل (لحد أقصى).
+    public var screenOffAt: Date?
+    /// نصيب كل يوم من الخطة (يتسجل أول اليوم)، عشان نعرف وش باقي من أمس.
+    public var planTargetByDay: [String: Int]?
+    /// دروس ما خلصت أمس وانوزعت على الأيام الجاية.
+    public var carryOver: CarryOver?
 
     // الإحصائيات
     public var events: [EventRecord] = []
@@ -192,6 +202,17 @@ public struct CoreState: Codable, Sendable {
     public var lastSavedAt: Date?
 
     public init() {}
+}
+
+public struct CarryOver: Codable, Hashable, Sendable {
+    /// اليوم اللي انعرض فيه التنبيه.
+    public var dayKey: String
+    public var missed: Int
+    public var newPerDay: Int
+    public var seen: Bool
+    public init(dayKey: String, missed: Int, newPerDay: Int, seen: Bool = false) {
+        self.dayKey = dayKey; self.missed = missed; self.newPerDay = newPerDay; self.seen = seen
+    }
 }
 
 public enum DailyGoalKind: String, Codable, Sendable { case lessons, minutes }

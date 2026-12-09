@@ -1,5 +1,7 @@
 import SwiftUI
 import Foundation
+import AVFoundation
+import WebKit
 
 // MARK: - الحاسبة العلمية
 
@@ -17,12 +19,6 @@ struct CalculatorPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("الحاسبة").mojDisplay(18, .bold)
-                Spacer()
-                closeButton("إغلاق الحاسبة") { model.calcOpen = false }
-            }
-            .environment(\.layoutDirection, .rightToLeft)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(AR.digits(expr.isEmpty ? " " : expr)).mojText(13, .regular, Moj.muted).lineLimit(1).truncationMode(.head)
                 // النتيجة الفاضية فراغ مو «٠».
@@ -49,9 +45,7 @@ struct CalculatorPanel: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .environment(\.layoutDirection, .leftToRight)
-        .padding(16)
-        .frame(width: 300)
-        .mojCard(radius: 28)
+        .padding(.horizontal, 14).padding(.bottom, 12)
     }
 
     private func press(_ k: String) {
@@ -161,106 +155,6 @@ struct MathParser {
         ("sin", { sin($0 * .pi / 180) }), ("cos", { cos($0 * .pi / 180) }), ("tan", { tan($0 * .pi / 180) }),
         ("ln", { log($0) }), ("log", { log10($0) }), ("√", { sqrt($0) }),
     ]
-}
-
-// MARK: - المسودة
-
-struct Stroke: Codable, Hashable {
-    var points: [CGPoint]
-}
-
-struct ScratchpadPanel: View {
-    @Environment(AppModel.self) private var model
-    let lessonKey: String
-    let title: String
-    @State private var drawing = false
-    @State private var text = ""
-    @State private var strokes: [Stroke] = []
-    @State private var current: Stroke?
-
-    private var fileURL: URL {
-        DevPaths.notesDir.appendingPathComponent(lessonKey.replacingOccurrences(of: "/", with: "_") + ".json")
-    }
-
-    private struct Saved: Codable { var text: String; var strokes: [Stroke] }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("مسودة \(title)").mojDisplay(18, .bold).lineLimit(1)
-                Spacer()
-                closeButton("إغلاق المسودة") { model.notesOpen = false }
-            }
-            HStack {
-                HStack(spacing: 2) {
-                    PillButton(title: "كتابة", on: !drawing) { drawing = false }
-                    PillButton(title: "رسم", on: drawing) { drawing = true }
-                }
-                .padding(4)
-                .background(Capsule().fill(Moj.surface))
-                .overlay(Capsule().strokeBorder(Moj.line, lineWidth: 1))
-                Spacer()
-                if drawing {
-                    Button { strokes = []; save() } label: {
-                        Text("امسح الرسم").font(MojFont.text(13.5)).foregroundStyle(Moj.muted)
-                            .padding(.horizontal, 12).frame(height: 34).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            if drawing {
-                Canvas { g, _ in
-                    for s in strokes + (current.map { [$0] } ?? []) {
-                        var p = Path()
-                        if let f = s.points.first { p.move(to: f) }
-                        s.points.dropFirst().forEach { p.addLine(to: $0) }
-                        g.stroke(p, with: .color(Moj.ink), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                    }
-                }
-                .background(RoundedRectangle(cornerRadius: 16).fill(Moj.surfaceSoft))
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { v in
-                        if current == nil { current = Stroke(points: []) }
-                        current?.points.append(v.location)
-                    }
-                    .onEnded { _ in
-                        if let c = current { strokes.append(c) }
-                        current = nil
-                        save()
-                        model.userActivity()
-                    })
-                .environment(\.layoutDirection, .leftToRight)
-            } else {
-                TextEditor(text: $text)
-                    .font(MojFont.text(15))
-                    .lineSpacing(8)
-                    .scrollContentBackground(.hidden)
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.surfaceSoft))
-                    .modifier(NoWritingTools())
-                    .overlay(alignment: .topLeading) {
-                        if text.isEmpty {
-                            Text("اكتب ملاحظاتك أو حل المسألة هنا. تنحفظ مع الدرس.").mojText(14, .regular, Moj.faint).padding(14).allowsHitTesting(false)
-                        }
-                    }
-                    .onChange(of: text) { _, _ in save() }
-            }
-        }
-        .padding(16)
-        .frame(width: 340, height: 480)
-        .mojCard(radius: 28)
-        .onAppear(perform: load)
-    }
-
-    private func load() {
-        guard let d = try? Data(contentsOf: fileURL), let s = try? JSONDecoder().decode(Saved.self, from: d) else { return }
-        text = s.text
-        strokes = s.strokes
-    }
-
-    private func save() {
-        if let d = try? JSONEncoder().encode(Saved(text: text, strokes: strokes)) { try? d.write(to: fileURL, options: .atomic) }
-    }
 }
 
 /// زر ✕ الصغير في رأس اللوحات.
@@ -459,20 +353,35 @@ enum FormulaSheets {
 
 struct FormulaSheetPanel: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.mojTint) private var tint
-    let subject: Subject
+    @State private var chosen: String?
 
     var body: some View {
-        let sections = FormulaSheets.sections(for: subject.id)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("قوانين \(subject.name)").mojDisplay(18, .bold).lineLimit(1)
-                Spacer()
-                closeButton("إغلاق ورقة القوانين") { model.formulasOpen = false }
+        let ids = model.selectedSubjects.map(\.id).filter { !FormulaSheets.sections(for: $0).isEmpty }
+        let current: String? = { if case .subject(let id) = model.tab, ids.contains(id) { return id }; return nil }()
+        let sid = chosen.flatMap { ids.contains($0) ? $0 : nil } ?? current ?? ids.first ?? ""
+        let tint = SubjectStyle.tint(sid)
+        VStack(alignment: .leading, spacing: 10) {
+            if ids.count > 1 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(ids, id: \.self) { id in
+                            let on = id == sid
+                            Button { chosen = id } label: {
+                                Text(model.catalog?.subject(id: id)?.name ?? id).font(MojFont.text(13.5, on ? .medium : .regular))
+                                    .foregroundStyle(on ? SubjectStyle.tint(id).text : Moj.inkSecondary)
+                                    .padding(.horizontal, 12).frame(height: 32)
+                                    .background(Capsule().fill(on ? SubjectStyle.tint(id).soft : Moj.surfaceSoft))
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(sections, id: \.self) { sec in
+                    ForEach(FormulaSheets.sections(for: sid), id: \.self) { sec in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(sec.title).mojText(13.5, .semibold, tint.text)
                             ForEach(sec.items, id: \.self) { item in
@@ -494,9 +403,7 @@ struct FormulaSheetPanel: View {
             }
             .scrollIndicators(.never)
         }
-        .padding(16)
-        .frame(width: 360, height: 520)
-        .mojCard(radius: 28)
+        .padding(.horizontal, 14).padding(.bottom, 12)
     }
 
     /// القوانين اللي تبدأ بحرف لاتيني تنعرض من اليسار لليمين حتى داخل الواجهة العربية.
@@ -504,5 +411,646 @@ struct FormulaSheetPanel: View {
         let firstLetter = f.unicodeScalars.first { CharacterSet.letters.contains($0) }
         guard let c = firstLetter, !(0x0600...0x06FF).contains(c.value) else { return f }
         return "\u{2066}" + f + "\u{2069}"
+    }
+}
+
+// MARK: - الأدوات العائمة
+
+enum FloatTool: String, CaseIterable, Identifiable {
+    case calculator, notes, formulas, music
+    var id: String { rawValue }
+
+    var title: String {
+        switch self { case .calculator: return "الحاسبة"; case .notes: return "الملاحظات"; case .formulas: return "القوانين"; case .music: return "الموسيقى" }
+    }
+    var icon: String {
+        switch self { case .calculator: return "plus.forwardslash.minus"; case .notes: return "note.text"; case .formulas: return "function"; case .music: return "music.note" }
+    }
+    var minSize: CGSize {
+        switch self { case .calculator: return CGSize(width: 280, height: 400); case .notes: return CGSize(width: 300, height: 320)
+        case .formulas: return CGSize(width: 300, height: 320); case .music: return CGSize(width: 300, height: 220) }
+    }
+
+    /// المكان الافتراضي (من فوق يسار طبقة الأدوات).
+    static let defaults: [FloatTool: FloatState] = [
+        .calculator: FloatState(origin: CGPoint(x: 40, y: 96), size: CGSize(width: 300, height: 440)),
+        .notes: FloatState(origin: CGPoint(x: 360, y: 96), size: CGSize(width: 420, height: 520)),
+        .formulas: FloatState(origin: CGPoint(x: 40, y: 96), size: CGSize(width: 360, height: 520)),
+        .music: FloatState(origin: CGPoint(x: 40, y: 560), size: CGSize(width: 340, height: 260)),
+    ]
+}
+
+struct FloatState: Equatable {
+    var open = false
+    var collapsed = false
+    var origin: CGPoint
+    var size: CGSize
+    var z: Double = 0
+}
+
+/// طبقة فوق المحتوى فيها الأدوات المفتوحة. الأماكن بإحداثيات من اليسار عشان السحب يكون طبيعي.
+struct FloatingLayer: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                Color.clear.allowsHitTesting(false)
+                ForEach(FloatTool.allCases) { t in
+                    if let st = model.floats[t], st.open {
+                        FloatingWindow(tool: t, bounds: geo.size).zIndex(st.z)
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+        .coordinateSpace(name: "floatLayer")
+        .environment(\.layoutDirection, .leftToRight)
+        .opacity(model.floatsHidden ? 0 : 1)
+    }
+}
+
+struct FloatingWindow: View {
+    @Environment(AppModel.self) private var model
+    let tool: FloatTool
+    let bounds: CGSize
+    @State private var dragStart: CGPoint?
+    @State private var sizeStart: CGSize?
+
+    var body: some View {
+        let st = model.floats[tool] ?? FloatTool.defaults[tool]!
+        let size = st.collapsed ? CGSize(width: 56, height: 56) : CGSize(width: max(tool.minSize.width, st.size.width), height: max(tool.minSize.height, st.size.height))
+        let origin = clamp(st.origin, size: size)
+        Group {
+            if st.collapsed { bubble } else { window(size) }
+        }
+        .offset(x: origin.x, y: origin.y)
+        .simultaneousGesture(TapGesture().onEnded { model.bringToFront(tool) })
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named("floatLayer"))
+            .onChanged { v in
+                let start = dragStart ?? (model.floats[tool]?.origin ?? .zero)
+                if dragStart == nil { dragStart = start; model.bringToFront(tool) }
+                model.floats[tool]?.origin = CGPoint(x: start.x + v.translation.width, y: start.y + v.translation.height)
+            }
+            .onEnded { _ in
+                if let st = model.floats[tool] {
+                    let size = st.collapsed ? CGSize(width: 56, height: 56) : st.size
+                    model.floats[tool]?.origin = clamp(st.origin, size: size)
+                }
+                dragStart = nil
+                model.userActivity()
+            }
+    }
+
+    private var resize: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .named("floatLayer"))
+            .onChanged { v in
+                let start = sizeStart ?? (model.floats[tool]?.size ?? tool.minSize)
+                if sizeStart == nil { sizeStart = start }
+                model.floats[tool]?.size = CGSize(width: min(bounds.width - 20, max(tool.minSize.width, start.width + v.translation.width)),
+                                                  height: min(bounds.height - 20, max(tool.minSize.height, start.height + v.translation.height)))
+            }
+            .onEnded { _ in sizeStart = nil }
+    }
+
+    /// مصغّرة: أيقونة دائرية تتحرك، وضغطة ترجعها.
+    private var bubble: some View {
+        Image(systemName: tool.icon).font(.system(size: 20, weight: .medium))
+            .foregroundStyle(Moj.onPrimary)
+            .frame(width: 56, height: 56)
+            .background(Circle().fill(Moj.primary))
+            .shadow(color: Moj.ink.opacity(0.25), radius: 10, y: 6)
+            .contentShape(Circle())
+            .onTapGesture { withAnimation(Motion.out(0.4)) { model.floats[tool]?.collapsed = false }; model.bringToFront(tool) }
+            .gesture(drag)
+            .help(tool.title)
+            .accessibilityLabel(tool.title)
+            .accessibilityAddTraits(.isButton)
+    }
+
+    private func window(_ size: CGSize) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: tool.icon).font(.system(size: 14)).foregroundStyle(Moj.tealText)
+                Text(tool.title).mojDisplay(17, .bold)
+                Spacer()
+                headerButton("minus", "صغّرها لأيقونة") { withAnimation(Motion.out(0.4)) { model.floats[tool]?.collapsed = true } }
+                headerButton("xmark", "إغلاق") { model.setTool(tool, open: false) }
+            }
+            .padding(.leading, 16).padding(.trailing, 8).frame(height: 48)
+            .contentShape(Rectangle())
+            .gesture(drag)
+            .environment(\.layoutDirection, .rightToLeft)
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .environment(\.layoutDirection, .rightToLeft)
+        }
+        .frame(width: size.width, height: size.height)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Moj.surface))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Moj.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: Moj.ink.opacity(0.22), radius: 24, y: 14)
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Moj.muted)
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+                .gesture(resize)
+                .help("غيّر الحجم")
+                .padding(4)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch tool {
+        case .calculator: CalculatorPanel()
+        case .notes: NotesPanel()
+        case .formulas: FormulaSheetPanel()
+        case .music: MusicPanel()
+        }
+    }
+
+    private func headerButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(Moj.muted)
+                .frame(width: 32, height: 32).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    private func clamp(_ p: CGPoint, size: CGSize) -> CGPoint {
+        CGPoint(x: min(max(8, p.x), max(8, bounds.width - size.width - 8)),
+                y: min(max(8, p.y), max(8, bounds.height - size.height - 8)))
+    }
+}
+
+// MARK: - الملاحظات (عامة لكل شي)
+
+struct Stroke: Codable, Hashable {
+    var points: [CGPoint]
+    var color: Int?
+}
+
+struct NoteShot: Codable, Hashable, Identifiable {
+    var id: String
+    var title: String
+    var date: Date
+}
+
+/// الملاحظات: كتابة ورسم ولقطات شاشة، محفوظة في ملف واحد لكل الدروس.
+struct NotesPanel: View {
+    @Environment(AppModel.self) private var model
+    @State private var tab = 0
+    @State private var text = ""
+    @State private var strokes: [Stroke] = []
+    @State private var current: Stroke?
+    @State private var shots: [NoteShot] = []
+    @State private var loaded = false
+    @State private var preview: NoteShot?
+    @State private var penColor = 0
+
+    private struct Saved: Codable { var text: String; var strokes: [Stroke]; var shots: [NoteShot]? }
+    private static var fileURL: URL { DevPaths.notesDir.appendingPathComponent("notes-all.json") }
+    static var shotsDir: URL {
+        let d = DevPaths.notesDir.appendingPathComponent("shots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    private let pens: [Color] = [Moj.ink, Moj.tealButton, Moj.danger, MojTint.math.solid]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                HStack(spacing: 2) {
+                    PillButton(title: "كتابة", on: tab == 0) { tab = 0 }
+                    PillButton(title: "رسم", on: tab == 1) { tab = 1 }
+                    PillButton(title: "لقطات (\(AR.n(shots.count)))", on: tab == 2) { tab = 2 }
+                }
+                .padding(3)
+                .background(Capsule().fill(Moj.surfaceSoft))
+                Spacer()
+                Button { Task { await takeShot() } } label: {
+                    Label("لقطة", systemImage: "camera.viewfinder").mojText(13.5, .regular, Moj.tealText)
+                        .padding(.horizontal, 12).frame(height: 34)
+                        .background(Capsule().fill(Moj.mint)).contentShape(Capsule())
+                }
+                .buttonStyle(PressScale(scale: 0.96))
+                .help("يصوّر الشاشة اللي قدامك الحين ويحفظها في الملاحظات")
+            }
+            Group {
+                switch tab {
+                case 0: textArea
+                case 1: drawArea
+                default: shotsArea
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.horizontal, 14).padding(.bottom, 14)
+        .onAppear(perform: load)
+        .sheet(item: $preview) { s in
+            VStack(spacing: 12) {
+                if let img = NSImage(contentsOf: Self.shotsDir.appendingPathComponent(s.id + ".png")) {
+                    Image(nsImage: img).resizable().scaledToFit().frame(maxWidth: 1000, maxHeight: 640)
+                }
+                HStack {
+                    Text(s.title).mojText(14, .regular, Moj.muted)
+                    Spacer()
+                    Button("امسحها") { delete(s); preview = nil }.buttonStyle(.moj(.danger, size: 14, height: 40))
+                    Button("تمام") { preview = nil }.buttonStyle(.moj(.primary, size: 14, height: 40)).keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(20)
+            .environment(\.layoutDirection, .rightToLeft)
+        }
+    }
+
+    private var textArea: some View {
+        TextEditor(text: $text)
+            .font(MojFont.text(15))
+            .lineSpacing(8)
+            .scrollContentBackground(.hidden)
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.surfaceSoft))
+            .modifier(NoWritingTools())
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("اكتب ملاحظاتك هنا. وحدة لكل الدروس، وتنحفظ لحالها.").mojText(14, .regular, Moj.faint).padding(14).allowsHitTesting(false)
+                }
+            }
+            .onChange(of: text) { _, _ in save() }
+    }
+
+    private var drawArea: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(pens.indices, id: \.self) { i in
+                    Button { penColor = i } label: {
+                        Circle().fill(pens[i]).frame(width: 20, height: 20)
+                            .overlay(Circle().strokeBorder(Moj.surface, lineWidth: penColor == i ? 3 : 0))
+                            .overlay(Circle().strokeBorder(pens[i], lineWidth: penColor == i ? 1.5 : 0).padding(-3))
+                            .frame(width: 30, height: 30).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+                Button { if !strokes.isEmpty { strokes.removeLast(); save() } } label: {
+                    Image(systemName: "arrow.uturn.backward").frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(Moj.muted).help("تراجع").disabled(strokes.isEmpty)
+                Button { strokes = []; save() } label: {
+                    Text("امسح الرسم").font(MojFont.text(13.5)).foregroundStyle(Moj.muted)
+                        .padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Canvas { g, _ in
+                for s in strokes + (current.map { [$0] } ?? []) {
+                    var p = Path()
+                    if let f = s.points.first { p.move(to: f) }
+                    s.points.dropFirst().forEach { p.addLine(to: $0) }
+                    let c = pens[min(max(0, s.color ?? 0), pens.count - 1)]
+                    g.stroke(p, with: .color(c), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 16).fill(Moj.surfaceSoft))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    if current == nil { current = Stroke(points: [], color: penColor) }
+                    current?.points.append(v.location)
+                }
+                .onEnded { _ in
+                    if let c = current { strokes.append(c) }
+                    current = nil
+                    save()
+                    model.userActivity()
+                })
+            .environment(\.layoutDirection, .leftToRight)
+        }
+    }
+
+    private var shotsArea: some View {
+        Group {
+            if shots.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "camera.viewfinder").font(.system(size: 28)).foregroundStyle(Moj.muted)
+                    Text("اضغط «لقطة» وتنحفظ صورة للشاشة اللي قدامك بالضبط").mojText(14, .regular, Moj.muted).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
+                        ForEach(shots.reversed()) { s in
+                            Button { preview = s } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ShotThumb(url: Self.shotsDir.appendingPathComponent(s.id + ".png"))
+                                        .frame(height: 96).frame(maxWidth: .infinity)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    Text(s.title).mojText(13, .regular, Moj.muted).lineLimit(1)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressScale(scale: 0.97))
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+            }
+        }
+    }
+
+    // MARK: الحفظ
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        if let d = try? Data(contentsOf: Self.fileURL), let s = try? JSONDecoder().decode(Saved.self, from: d) {
+            text = s.text; strokes = s.strokes; shots = s.shots ?? []
+            return
+        }
+        // أول مرة: نجمع مسودات الدروس القديمة في الملاحظات العامة عشان ما يضيع شي.
+        let files = (try? FileManager.default.contentsOfDirectory(at: DevPaths.notesDir, includingPropertiesForKeys: nil)) ?? []
+        var parts: [String] = []
+        for f in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where f.pathExtension == "json" && f.lastPathComponent != "notes-all.json" {
+            struct Old: Codable { var text: String }
+            guard let d = try? Data(contentsOf: f), let o = try? JSONDecoder().decode(Old.self, from: d), !o.text.isEmpty else { continue }
+            let key = f.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "_", with: "/")
+            let title = model.catalog?.lesson(key: key)?.lesson.title ?? key
+            parts.append("— \(title)\n\(o.text)")
+        }
+        text = parts.joined(separator: "\n\n")
+        save()
+    }
+
+    private func save() {
+        if let d = try? JSONEncoder().encode(Saved(text: text, strokes: strokes, shots: shots)) { try? d.write(to: Self.fileURL, options: .atomic) }
+    }
+
+    private func delete(_ s: NoteShot) {
+        try? FileManager.default.removeItem(at: Self.shotsDir.appendingPathComponent(s.id + ".png"))
+        shots.removeAll { $0.id == s.id }
+        save()
+    }
+
+    /// يصوّر النافذة اللي قدام الطالب (بدون الأدوات العائمة)، والموقع لو مفتوح.
+    @MainActor private func takeShot() async {
+        model.floatsHidden = true
+        try? await Task.sleep(for: .milliseconds(120))
+        defer { model.floatsHidden = false }
+        guard let image = await ScreenShot.capture(model: model),
+              let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { NSSound.beep(); return }
+        let id = UUID().uuidString
+        do { try png.write(to: Self.shotsDir.appendingPathComponent(id + ".png")) } catch { NSSound.beep(); return }
+        shots.append(NoteShot(id: id, title: model.shotTitle + "، " + AR.time(Date()), date: Date()))
+        save()
+        tab = 2
+        model.showToast("انحفظت لقطة في الملاحظات")
+    }
+}
+
+struct ShotThumb: View {
+    let url: URL
+    @State private var image: NSImage?
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Moj.track)
+            if let image { Image(nsImage: image).resizable().scaledToFill() }
+        }
+        .task(id: url) {
+            guard image == nil, let img = NSImage(contentsOf: url) else { return }
+            image = img
+        }
+    }
+}
+
+
+/// لقطة للنافذة الرئيسية بالضبط. محتوى الموقع (WKWebView) ما ينرسم مع النافذة، فنصوّره لحاله ونحطه مكانه.
+@MainActor
+enum ScreenShot {
+    static func capture(model: AppModel) async -> NSImage? {
+        guard let window = NSApp.windows.first(where: { $0 is KioskWindow && $0.isVisible }) ?? NSApp.mainWindow,
+              let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let base = NSImage(size: view.bounds.size)
+        base.addRepresentation(rep)
+        guard let web = findWeb(in: view), !web.isHiddenOrHasHiddenAncestor, web.visibleRect.width > 10 else { return base }
+        let config = WKSnapshotConfiguration()
+        let webImage: NSImage? = await withCheckedContinuation { c in
+            web.takeSnapshot(with: config) { img, _ in c.resume(returning: img) }
+        }
+        guard let webImage else { return base }
+        let frame = web.convert(web.bounds, to: view)
+        let out = NSImage(size: view.bounds.size)
+        out.lockFocus()
+        base.draw(in: NSRect(origin: .zero, size: view.bounds.size))
+        // إحداثيات NSView (من تحت) لو الـcontentView مو flipped.
+        let y = view.isFlipped ? view.bounds.height - frame.maxY : frame.minY
+        webImage.draw(in: NSRect(x: frame.minX, y: y, width: frame.width, height: frame.height))
+        out.unlockFocus()
+        return out
+    }
+
+    private static func findWeb(in v: NSView) -> WKWebView? {
+        if let w = v as? WKWebView { return w }
+        for s in v.subviews { if let w = findWeb(in: s) { return w } }
+        return nil
+    }
+}
+
+// MARK: - الموسيقى
+
+/// الموسيقى: تنحط قبل القفل (في الإعداد)، وتشتغل وتتعدل من داخل التطبيق.
+@MainActor @Observable
+final class MusicPlayer: NSObject, AVAudioPlayerDelegate {
+    static let shared = MusicPlayer()
+
+    private(set) var tracks: [URL] = []
+    private(set) var index = 0
+    private(set) var playing = false
+    var volume: Float = 0.6 { didSet { player?.volume = volume; UserDefaults.standard.set(volume, forKey: "moj.musicVolume") } }
+    var shuffle = false
+    var repeatOne = false
+    private var player: AVAudioPlayer?
+
+    static var dir: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let d = base.appendingPathComponent("StudyLock-Music", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aiff", "aif", "caf", "flac"]
+
+    override init() {
+        super.init()
+        if let v = UserDefaults.standard.object(forKey: "moj.musicVolume") as? Float { volume = v }
+        reload()
+    }
+
+    func reload() {
+        let files = (try? FileManager.default.contentsOfDirectory(at: Self.dir, includingPropertiesForKeys: nil)) ?? []
+        tracks = files.filter { Self.audioExtensions.contains($0.pathExtension.lowercased()) }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        if index >= tracks.count { index = 0 }
+    }
+
+    var currentTitle: String { tracks.indices.contains(index) ? tracks[index].deletingPathExtension().lastPathComponent : "" }
+    var progress: Double { guard let p = player, p.duration > 0 else { return 0 }; return p.currentTime / p.duration }
+
+    /// ينسخ ملفات أو مجلدات صوت لمكتبة التطبيق (الإعداد بس، قبل القفل).
+    func importItems(_ urls: [URL]) {
+        let fm = FileManager.default
+        var files: [URL] = []
+        for u in urls {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: u.path, isDirectory: &isDir), isDir.boolValue {
+                let e = fm.enumerator(at: u, includingPropertiesForKeys: nil)
+                while let f = e?.nextObject() as? URL { if Self.audioExtensions.contains(f.pathExtension.lowercased()) { files.append(f) } }
+            } else if Self.audioExtensions.contains(u.pathExtension.lowercased()) {
+                files.append(u)
+            }
+        }
+        for f in files {
+            let dest = Self.dir.appendingPathComponent(f.lastPathComponent)
+            if !fm.fileExists(atPath: dest.path) { try? fm.copyItem(at: f, to: dest) }
+        }
+        reload()
+    }
+
+    func removeAll() {
+        stop()
+        for t in tracks { try? FileManager.default.removeItem(at: t) }
+        reload()
+    }
+
+    func play(at i: Int? = nil) {
+        guard !tracks.isEmpty else { return }
+        if let i { index = max(0, min(tracks.count - 1, i)); player = nil }
+        if player == nil {
+            player = try? AVAudioPlayer(contentsOf: tracks[index])
+            player?.delegate = self
+            player?.volume = volume
+        }
+        player?.play()
+        playing = player?.isPlaying ?? false
+    }
+
+    func pause() { player?.pause(); playing = false }
+    func toggle() { playing ? pause() : play() }
+    func stop() { player?.stop(); player = nil; playing = false }
+
+    func next() {
+        guard !tracks.isEmpty else { return }
+        let n = shuffle && tracks.count > 1 ? ((index + Int.random(in: 1..<tracks.count)) % tracks.count) : (index + 1) % tracks.count
+        play(at: n)
+    }
+
+    func previous() {
+        guard !tracks.isEmpty else { return }
+        if let p = player, p.currentTime > 3 { p.currentTime = 0; return }
+        play(at: (index - 1 + tracks.count) % tracks.count)
+    }
+
+    func seek(_ f: Double) { if let p = player { p.currentTime = max(0, min(p.duration, p.duration * f)) } }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            if self.repeatOne { self.play(at: self.index) } else { self.next() }
+        }
+    }
+}
+
+struct MusicPanel: View {
+    @Environment(AppModel.self) private var model
+    @State private var music = MusicPlayer.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if music.tracks.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "music.note.list").font(.system(size: 28)).foregroundStyle(Moj.muted)
+                    Text("ما فيه موسيقى. تنضاف قبل القفل من آخر خطوة في الإعداد.").mojText(14, .regular, Moj.muted).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(music.currentTitle).mojText(15, .medium).lineLimit(1)
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Moj.track)
+                                Capsule().fill(Moj.tealButton).frame(width: max(4, g.size.width * music.progress))
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { p in music.seek(Double(p.x / max(1, g.size.width))) }
+                        }
+                        .frame(height: 6)
+                        .environment(\.layoutDirection, .leftToRight)
+                    }
+                }
+                HStack(spacing: 10) {
+                    small("shuffle", "عشوائي", on: music.shuffle) { music.shuffle.toggle() }
+                    Spacer()
+                    small("backward.fill", "السابق") { music.previous() }
+                    Button { music.toggle() } label: {
+                        Image(systemName: music.playing ? "pause.fill" : "play.fill").font(.system(size: 18))
+                            .foregroundStyle(.white).frame(width: 48, height: 48)
+                            .background(Circle().fill(Moj.tealButton)).contentShape(Circle())
+                    }
+                    .buttonStyle(PressScale())
+                    .accessibilityLabel(music.playing ? "إيقاف" : "تشغيل")
+                    small("forward.fill", "التالي") { music.next() }
+                    Spacer()
+                    small("repeat.1", "تكرار المقطع", on: music.repeatOne) { music.repeatOne.toggle() }
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                HStack(spacing: 8) {
+                    Image(systemName: "speaker.fill").font(.system(size: 12)).foregroundStyle(Moj.muted)
+                    Slider(value: Binding(get: { Double(music.volume) }, set: { music.volume = Float($0) }), in: 0...1)
+                        .tint(Moj.tealButton)
+                    Image(systemName: "speaker.wave.3.fill").font(.system(size: 12)).foregroundStyle(Moj.muted)
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(music.tracks.indices, id: \.self) { i in
+                            Button { music.play(at: i) } label: {
+                                HStack {
+                                    Image(systemName: i == music.index && music.playing ? "speaker.wave.2.fill" : "music.note")
+                                        .font(.system(size: 12)).foregroundStyle(i == music.index ? Moj.tealText : Moj.muted).frame(width: 18)
+                                    Text(music.tracks[i].deletingPathExtension().lastPathComponent).mojText(13.5, i == music.index ? .medium : .regular).lineLimit(1)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(i == music.index ? Moj.mint : Color.clear))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+            }
+        }
+        .padding(.horizontal, 14).padding(.bottom, 14)
+    }
+
+    private func small(_ icon: String, _ label: String, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 14))
+                .foregroundStyle(on ? Moj.tealText : Moj.inkSecondary)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(on ? Moj.mint : Color.clear))
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale())
+        .help(label)
+        .accessibilityLabel(label)
     }
 }

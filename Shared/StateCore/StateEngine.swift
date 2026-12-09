@@ -87,10 +87,32 @@ public final class StateEngine {
     private func rollDayIfNeeded() {
         let key = DayMath.dayKey(now, timeZone: timeZone, dayStart: settings.dayStartOffsetSeconds)
         if key != state.dayKey {
+            let previous = state.dayKey
             state.dayKey = key
             state.breaksToday = 0
             state.mealsToday = []
+            planNewDay(previous: previous)
         }
+    }
+
+    /// أول اليوم: نسجل نصيبه من الخطة، ولو أمس ما خلص نصيبه، الباقي ينوزع على الأيام الجاية مع تنبيه.
+    private func planNewDay(previous: String) {
+        guard state.period != nil, state.phase != .finished, let plan = dailyPlan() else { return }
+        var targets = state.planTargetByDay ?? [:]
+        if !previous.isEmpty, let before = targets[previous] {
+            let missed = before - (state.completionsByDay[previous] ?? 0)
+            state.carryOver = missed > 0 && plan.remaining > 0
+                ? CarryOver(dayKey: state.dayKey, missed: missed, newPerDay: plan.lessonsPerDay) : nil
+        }
+        targets[state.dayKey] = plan.lessonsPerDay
+        if targets.count > 60 { for k in targets.keys.sorted().prefix(targets.count - 60) { targets[k] = nil } }
+        state.planTargetByDay = targets
+    }
+
+    public func markCarryOverSeen() {
+        guard state.carryOver != nil, state.carryOver?.seen == false else { return }
+        state.carryOver?.seen = true
+        save()
     }
 
     private func advance(delta: TimeInterval) {
@@ -109,16 +131,14 @@ public final class StateEngine {
         }
         switch state.phase {
         case .studying, .testing:
-            let breakCounted = activeOverlap(delta: delta, idle: settings.breakIdleMinutes * 60)
-            state.studySecondsSinceBreak += breakCounted
-            let statsCounted = activeOverlap(delta: delta, idle: settings.statsIdleMinutes * 60)
-            state.pendingStatsSeconds += statsCounted
-            if let last = state.lastActivityAt, now.timeIntervalSince(last) > settings.statsIdleMinutes * 60 {
-                state.pendingStatsSeconds = 0
-            }
+            let counted = countedSeconds(delta: delta)
+            state.studySecondsSinceBreak += counted
+            state.pendingStatsSeconds += counted
+            // والشاشة مطفية ما فيه إدخال يثبّت الوقت، فينحسب أول بأول.
+            if state.screenOffAt != nil { commitPendingStats() }
             if state.phase == .studying {
-                accumulatePage(statsCounted)
-                if statsCounted > 0, let lk = state.currentLesson { state.lessonSeconds = (state.lessonSeconds ?? [:]).merging([lk: statsCounted], uniquingKeysWith: +) }
+                if state.screenOffAt == nil { accumulatePage(counted) }
+                if counted > 0, let lk = state.currentLesson { state.lessonSeconds = (state.lessonSeconds ?? [:]).merging([lk: counted], uniquingKeysWith: +) }
             }
             if state.studySecondsSinceBreak >= settings.studyMinutes * 60 {
                 if state.phase == .studying { startBreak() } else { state.breakDue = true }
@@ -130,13 +150,77 @@ public final class StateEngine {
         }
     }
 
-    /// كم ثانية من آخر delta كانت ضمن فترة النشاط (آخر نشاط + مدة السكون).
-    private func activeOverlap(delta: TimeInterval, idle: TimeInterval) -> TimeInterval {
-        guard delta > 0, let last = state.lastActivityAt else { return 0 }
-        let windowEnd = last.addingTimeInterval(idle)
+    /// كم ثانية من آخر delta تنحسب مذاكرة:
+    /// - «وقفت مذاكرة» أو سؤال «لسه تذاكر؟» مفتوح: ولا ثانية.
+    /// - الشاشة مطفية أو الجهاز مقفل: كلها، لحد أقصى من وقت ما انطفت.
+    /// - غير كذا: لين ١٠ دقائق من آخر استجابة، وبعدها يطلع السؤال ويوقف العداد.
+    private func countedSeconds(delta: TimeInterval) -> TimeInterval {
+        guard delta > 0, state.studyPaused != true, state.idlePromptAt == nil, let last = state.lastActivityAt else { return 0 }
         let start = now.addingTimeInterval(-delta)
-        let overlap = min(now, windowEnd).timeIntervalSince(start)
-        return max(0, min(delta, overlap))
+        let windowEnd: Date
+        if let off = state.screenOffAt {
+            windowEnd = max(off, last).addingTimeInterval(settings.screenOffMaxMinutes * 60)
+        } else {
+            windowEnd = last.addingTimeInterval(settings.presenceIdleMinutes * 60)
+            if now >= windowEnd, state.phase == .studying { state.idlePromptAt = windowEnd }
+        }
+        return max(0, min(delta, min(now, windowEnd).timeIntervalSince(start)))
+    }
+
+    // MARK: - الحضور: «وقفت مذاكرة» و«لسه تذاكر؟» والشاشة المطفية
+
+    /// العداد واقف (وقفت مذاكرة، أو السؤال مفتوح، أو ما فيه استجابة).
+    public var isCountingPaused: Bool {
+        if state.studyPaused == true || state.idlePromptAt != nil { return true }
+        guard let last = state.lastActivityAt else { return true }
+        if let off = state.screenOffAt { return now >= max(off, last).addingTimeInterval(settings.screenOffMaxMinutes * 60) }
+        return now.timeIntervalSince(last) >= settings.presenceIdleMinutes * 60
+    }
+
+    /// «كنت أذاكر»: يجاوب على السؤال، والدقايق اللي قبل السؤال تنحسب.
+    public func confirmPresence() {
+        guard state.idlePromptAt != nil else { return }
+        state.idlePromptAt = nil
+        commitPendingStats()
+        state.lastActivityAt = now
+        save()
+    }
+
+    /// «وقفت مذاكرة»: العداد يوقف لين «رجعت». لو كان السؤال مفتوح، الدقايق اللي قبله ما تنحسب.
+    public func stopStudying() throws {
+        guard state.phase == .studying else { throw EngineError.notAllowedNow }
+        if state.idlePromptAt != nil {
+            state.studySecondsSinceBreak = max(0, state.studySecondsSinceBreak - state.pendingStatsSeconds)
+            state.pendingStatsSeconds = 0
+        } else {
+            commitPendingStats()
+        }
+        state.idlePromptAt = nil
+        state.studyPaused = true
+        save()
+    }
+
+    /// «رجعت أذاكر».
+    public func resumeStudying() {
+        guard state.studyPaused == true else { return }
+        state.studyPaused = nil
+        state.lastActivityAt = now
+        state.pendingStatsSeconds = 0
+        save()
+    }
+
+    /// التطبيق يبلّغ لما الشاشة تنطفي أو الجهاز ينقفل أو ينام، ولما يرجع.
+    public func setScreenOff(_ off: Bool) {
+        if off {
+            guard state.screenOffAt == nil else { return }
+            if state.idlePromptAt == nil { commitPendingStats() }
+            state.screenOffAt = now
+        } else {
+            guard state.screenOffAt != nil else { return }
+            state.screenOffAt = nil
+            if state.idlePromptAt == nil, state.studyPaused != true { state.lastActivityAt = now }
+        }
+        save()
     }
 
     // MARK: - النشاط والصفحات
@@ -144,11 +228,9 @@ public final class StateEngine {
     public enum ActivityKind: String, Codable, Sendable { case input, video, scroll }
 
     public func reportActivity(_ kind: ActivityKind = .input) {
-        if let last = state.lastActivityAt, now.timeIntervalSince(last) <= settings.statsIdleMinutes * 60 {
-            commitPendingStats()
-        } else {
-            state.pendingStatsSeconds = 0
-        }
+        // السؤال مفتوح: لازم يجاوب عليه، والإدخال لحاله ما يرجّع العداد.
+        guard state.idlePromptAt == nil else { return }
+        if state.studyPaused != true { commitPendingStats() }
         state.lastActivityAt = now
     }
 
@@ -272,6 +354,7 @@ public final class StateEngine {
     private func enterStudyingFresh() {
         state.phase = .studying
         state.lastActivityAt = now
+        state.idlePromptAt = nil
         state.studySecondsSinceBreak = 0
         startHourGoal()
     }
@@ -324,10 +407,7 @@ public final class StateEngine {
 
     public var breakThreshold: TimeInterval { settings.studyMinutes * 60 }
     public var breakRemaining: TimeInterval { max(0, breakThreshold - state.studySecondsSinceBreak) }
-    public var isIdleForBreak: Bool {
-        guard let last = state.lastActivityAt else { return true }
-        return now.timeIntervalSince(last) > settings.breakIdleMinutes * 60
-    }
+    public var isIdleForBreak: Bool { isCountingPaused }
     public var awayRemaining: TimeInterval? { state.awayEndsAt.map { max(0, $0.timeIntervalSince(now)) } }
     public var nextBreakIsLong: Bool { (state.breaksToday + 1) % max(1, settings.longBreakEvery) == 0 }
 
@@ -362,6 +442,7 @@ public final class StateEngine {
         state.awayEndsAt = nil
         state.phase = .studying
         state.lastActivityAt = now
+        state.idlePromptAt = nil
         state.pendingStatsSeconds = 0
         if wasBreak {
             state.studySecondsSinceBreak = 0
@@ -399,9 +480,7 @@ public final class StateEngine {
     }
 
     private func commitIfActive() {
-        if let last = state.lastActivityAt, now.timeIntervalSince(last) <= settings.statsIdleMinutes * 60 {
-            commitPendingStats()
-        }
+        if state.idlePromptAt == nil { commitPendingStats() }
         state.pendingStatsSeconds = 0
     }
 

@@ -900,7 +900,8 @@
             }
           ]
         }
-      ]
+      ],
+      "explanationsURL": "https://yellowqt.com"
     },
     {
       "id": "chemistry",
@@ -1260,7 +1261,8 @@
             }
           ]
         }
-      ]
+      ],
+      "explanationsURL": "https://yellowqt.com"
     },
     {
       "id": "physics",
@@ -1473,7 +1475,8 @@
             }
           ]
         }
-      ]
+      ],
+      "explanationsURL": "https://yellowqt.com"
     }
   ],
   "settings": {

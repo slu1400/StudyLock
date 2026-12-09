@@ -172,3 +172,50 @@ struct AwayCapsuleView: View {
         }
     }
 }
+
+// MARK: - الحضور
+
+/// «لسه تذاكر؟»: يطلع بعد ١٠ دقائق بدون أي استجابة، والعداد واقف لين يجاوب.
+struct PresencePrompt: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let mins = Int(model.settings.presenceIdleMinutes)
+        VStack(spacing: 18) {
+            Image(systemName: "hand.raised").font(.system(size: 30)).foregroundStyle(Moj.tealText)
+                .frame(width: 64, height: 64).background(Circle().fill(Moj.mint))
+            Text("لسه تذاكر؟").mojDisplay(32, .bold)
+            Text("ما فيه أي استجابة من \(AR.minutesWord(mins))، فوقّفنا حسبان المذاكرة لين تجاوب.")
+                .mojText(16, .regular, Moj.inkSecondary).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                Button("إيه، كنت أذاكر") { model.confirmPresence() }
+                    .buttonStyle(.moj(.teal, expand: true))
+                    .keyboardShortcut(.defaultAction)
+                Button("وقفت مذاكرة") { model.stopStudying() }
+                    .buttonStyle(.moj(.outline, expand: true))
+            }
+            Text("«كنت أذاكر» تحسب الدقايق اللي قبل السؤال، و«وقفت» ما تحسبها").mojText(13, .regular, Moj.muted)
+        }
+        .padding(32)
+        .frame(width: 460)
+        .mojCard()
+    }
+}
+
+/// شريط «المذاكرة واقفة» فوق المحتوى بعد «وقفت مذاكرة».
+struct StudyPausedBanner: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "pause.circle").font(.system(size: 18)).foregroundStyle(Moj.pause.text)
+            Text("حسبان المذاكرة واقف لأنك ضغطت «وقفت مذاكرة». الجهاز باقي مقفل.").mojText(14.5, .regular, Moj.pause.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { model.resumeStudying() } label: { Label("رجعت أذاكر", systemImage: "play.fill") }
+                .buttonStyle(.moj(.primary, size: 14.5, height: 40))
+        }
+        .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Moj.pause.soft))
+    }
+}

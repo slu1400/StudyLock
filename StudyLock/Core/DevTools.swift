@@ -162,9 +162,21 @@ enum SnapshotRunner {
         MojPrefs.shared.setFontSet(.c)
         await shot("04-font-c", model, dir: dir)
         MojPrefs.shared.setFontSet(.a)
-        model.reading = true
+        if let first = model.selectedSubjects.first { model.select(tab: .subject(first.id)) }
+        model.focus = true
         await shot("04-reading", model, dir: dir)
-        model.reading = false
+        model.focus = false
+        model.setTool(.calculator, open: true)
+        model.setTool(.notes, open: true)
+        model.setTool(.music, open: true)
+        await shot("04-floats", model, dir: dir)
+        model.floats[.calculator]?.collapsed = true
+        model.floats[.music]?.collapsed = true
+        await shot("04-floats-collapsed", model, dir: dir)
+        for t in FloatTool.allCases { model.setTool(t, open: false) }
+        model.stopStudying()
+        await shot("04-paused", model, dir: dir)
+        model.resumeStudying()
         model.select(tab: .progress)
         await shot("05-progress", model, dir: dir)
         model.progressSection = 1

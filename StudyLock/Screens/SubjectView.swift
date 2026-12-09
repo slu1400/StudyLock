@@ -213,36 +213,26 @@ struct LessonPane: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 12) {
-                header
-                if model.dueCount > 0 && !model.dueBannerHidden && ref.subject.hasTests { dueBanner }
+                if !model.reading {
+                    header
+                    if model.dueCount > 0 && !model.dueBannerHidden && ref.subject.hasTests { dueBanner }
+                }
                 Group {
                     if model.mode == .pdf { pdfPane.transition(.opacity) } else { webPane.transition(.opacity) }
                 }
                 .frame(maxHeight: .infinity)
                 .animation(Motion.out(0.4), value: model.mode)
             }
-            .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 16)
-            bottomBar
+            .padding(.horizontal, model.reading ? 12 : 24).padding(.top, 4).padding(.bottom, model.reading ? 12 : 16)
+            if !model.reading { bottomBar.transition(.move(edge: .bottom).combined(with: .opacity)) }
         }
-        .overlay(alignment: .topTrailing) {
-            VStack(alignment: .trailing, spacing: 12) {
-                if model.formulasOpen { FormulaSheetPanel(subject: ref.subject).transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity)) }
-                if model.calcOpen { CalculatorPanel().transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity)) }
-                if model.notesOpen { ScratchpadPanel(lessonKey: key, title: ref.lesson.title).transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity)) }
-            }
-            .padding(.top, 50)
-            .padding(.bottom, 90)
-            .padding(.trailing, 36)
-        }
-        .animation(Motion.out(0.5), value: model.calcOpen)
-        .animation(Motion.out(0.5), value: model.formulasOpen)
+        .animation(Motion.out(0.5), value: model.reading)
         .onChange(of: jumpToken) { _, _ in applyJump() }
         .onChange(of: model.webRequest) { _, u in
             guard let u else { return }
             if let wv = gate?.webView { wv.load(URLRequest(url: u)); model.webRequest = nil }
             else { Task { @MainActor in try? await Task.sleep(for: .seconds(1.5)); model.webRequest = nil } }
         }
-        .animation(Motion.out(0.5), value: model.notesOpen)
         .onAppear(perform: setup)
         .onChange(of: model.mode) { _, m in
             model.markTransition()
@@ -454,12 +444,14 @@ struct LessonPane: View {
                     ghostIcon("arrow.right", "رجوع") { gate.webView?.goBack() }.disabled(!gate.canGoBack).opacity(gate.canGoBack ? 1 : 0.4)
                     ghostIcon("arrow.left", "تقدم") { gate.webView?.goForward() }.disabled(!gate.canGoForward).opacity(gate.canGoForward ? 1 : 0.4)
                     ghostIcon("arrow.clockwise", "تحديث") { gate.webView?.reload() }
-                    Button { if let u = lessonURL { gate.webView?.load(URLRequest(url: u)) } } label: {
-                        Label("صفحة الدرس", systemImage: "play.rectangle").mojText(13.5, .regular, tint.text)
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(Capsule().fill(tint.soft)).contentShape(Capsule())
+                    if let lessonURL {
+                        Button { gate.webView?.load(URLRequest(url: lessonURL)) } label: {
+                            Label("صفحة الدرس", systemImage: "play.rectangle").mojText(13.5, .regular, tint.text)
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .background(Capsule().fill(tint.soft)).contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain).disabled(lessonURL == nil)
                     Button { if let u = URL(string: "https://chatgpt.com") { gate.webView?.load(URLRequest(url: u)) } } label: {
                         Text("ChatGPT").mojText(13.5, .regular, tint.text)
                             .padding(.horizontal, 14).padding(.vertical, 8)

@@ -284,6 +284,7 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header.reveal()
+                if let c = model.state.carryOver, !c.seen { carryOverCard(c).transition(.move(edge: .top).combined(with: .opacity)) }
                 HStack(alignment: .top, spacing: 14) {
                     resumeCard.frame(maxWidth: .infinity).reveal(0.05)
                     nextCard.frame(maxWidth: .infinity).reveal(0.08)
@@ -297,6 +298,25 @@ struct TodayView: View {
             .padding(4)
         }
         .scrollIndicators(.never)
+    }
+
+    /// تنبيه: دروس أمس اللي ما خلصت انقسمت على الأيام الجاية.
+    private func carryOverCard(_ c: CarryOver) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "calendar.badge.clock").font(.system(size: 20)).foregroundStyle(Moj.sandText)
+                .frame(width: 44, height: 44).background(Circle().fill(Moj.surface))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("أمس باقي عليك \(AR.lessonsWord(c.missed))").mojText(15.5, .semibold, Moj.sandText)
+                Text("قسمناها على الأيام الجاية، صار المطلوب \(AR.lessonsWord(c.newPerDay)) باليوم. خطة اليوم تحت محدّثة.")
+                    .mojText(14, .regular, Moj.sandText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("تمام") { withAnimation(Motion.out(0.4)) { model.markCarryOverSeen() } }
+                .buttonStyle(.moj(.sand, size: 14, height: 40))
+        }
+        .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.sand))
     }
 
     private func cardTitle(_ t: String, icon: String) -> some View {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import CoreImage.CIFilterBuiltins
 
 /// الإعداد بخمس خطوات (مثل النموذج): ثلاث للطالب، واثنتين للشخص الثاني.
@@ -306,6 +307,7 @@ struct SetupView: View {
                 .padding(.horizontal, 18).padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.surfaceSoft))
+            SetupMusicRow()
             Spacer(minLength: 0)
             Text("سلّم الجهاز للشخص الثاني عشان يحط الرقم السري وكود الطوارئ")
                 .mojText(15, .regular, Moj.sandText)
@@ -674,5 +676,41 @@ enum QR {
         let img = NSImage(size: rep.size)
         img.addRepresentation(rep)
         return img
+    }
+}
+
+/// الموسيقى تنحط هنا قبل القفل، وبعدها تشتغل من «الأدوات».
+struct SetupMusicRow: View {
+    @State private var music = MusicPlayer.shared
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "music.note.list").font(.system(size: 18)).foregroundStyle(Moj.tealText)
+                .frame(width: 44, height: 44).background(Circle().fill(Moj.mint))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("الموسيقى").mojText(15, .medium)
+                Text(music.tracks.isEmpty ? "حط ملفات أو مجلد صوت الحين، وتشغّلها بعد القفل من «الأدوات»"
+                     : "\(AR.n(music.tracks.count)) مقطع جاهز، تشغّلها من «الأدوات»")
+                    .mojText(13, .regular, Moj.muted)
+            }
+            Spacer()
+            if !music.tracks.isEmpty {
+                Button("امسحها") { music.removeAll() }.buttonStyle(.moj(.ghost, size: 14, height: 40))
+            }
+            Button(music.tracks.isEmpty ? "اختر موسيقى" : "أضف") { pick() }.buttonStyle(.moj(.soft, size: 14, height: 40))
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.surfaceSoft))
+    }
+
+    private func pick() {
+        let p = NSOpenPanel()
+        p.allowsMultipleSelection = true
+        p.canChooseDirectories = true
+        p.canChooseFiles = true
+        p.allowedContentTypes = [.audio, .folder]
+        p.prompt = "أضف"
+        p.message = "اختر ملفات صوت أو مجلد فيه موسيقى"
+        if p.runModal() == .OK { music.importItems(p.urls) }
     }
 }

@@ -105,9 +105,10 @@ final class EngineTests: XCTestCase {
         try start()
         run(seconds: 60)
         run(seconds: 40 * 60, active: false)
-        // ٢٠ دقيقة بدون نشاط توقف العداد
-        XCTAssertEqual(engine.state.studySecondsSinceBreak, 21 * 60, accuracy: 3)
+        // ١٠ دقائق بدون استجابة: يطلع السؤال ويوقف العداد
+        XCTAssertEqual(engine.state.studySecondsSinceBreak, 11 * 60, accuracy: 3)
         XCTAssertTrue(engine.isIdleForBreak)
+        XCTAssertNotNil(engine.state.idlePromptAt)
     }
 
     func testBreakWaitsForTestSubmission() throws {
@@ -452,5 +453,73 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(map["phy/l2"], .weak)
         XCTAssertEqual(map["phy/l3"], .untested)
         XCTAssertNil(map["read/r1"])
+    }
+
+    // MARK: - الحضور
+
+    func testIdlePromptPausesAndConfirmCountsTheTenMinutes() throws {
+        try start()
+        run(seconds: 60)
+        run(seconds: 15 * 60, active: false)
+        XCTAssertNotNil(engine.state.idlePromptAt)
+        let committed = engine.state.studyByDay.values.reduce(0, +)
+        XCTAssertEqual(committed, 60, accuracy: 3)
+        // الإدخال لحاله ما يرجّع العداد
+        engine.reportActivity()
+        run(seconds: 60, active: false)
+        XCTAssertNotNil(engine.state.idlePromptAt)
+        engine.confirmPresence()
+        XCTAssertNil(engine.state.idlePromptAt)
+        XCTAssertEqual(engine.state.studyByDay.values.reduce(0, +), 11 * 60, accuracy: 3)
+        run(seconds: 60)
+        XCTAssertEqual(engine.state.studyByDay.values.reduce(0, +), 12 * 60, accuracy: 3)
+    }
+
+    func testStopStudyingAfterPromptDropsTheIdleMinutes() throws {
+        try start()
+        run(seconds: 60)
+        run(seconds: 12 * 60, active: false)
+        try engine.stopStudying()
+        XCTAssertEqual(engine.state.studyPaused, true)
+        XCTAssertEqual(engine.state.studySecondsSinceBreak, 60, accuracy: 3)
+        XCTAssertEqual(engine.state.studyByDay.values.reduce(0, +), 60, accuracy: 3)
+        run(seconds: 30 * 60)
+        XCTAssertEqual(engine.state.studySecondsSinceBreak, 60, accuracy: 3)
+        XCTAssertNil(engine.state.idlePromptAt, "ما يطلع السؤال وهو واقف")
+        engine.resumeStudying()
+        run(seconds: 120)
+        XCTAssertEqual(engine.state.studySecondsSinceBreak, 180, accuracy: 3)
+        XCTAssertEqual(engine.state.phase, .studying)
+    }
+
+    func testScreenOffKeepsCountingUpToTheLimit() throws {
+        try start()
+        run(seconds: 60)
+        engine.setScreenOff(true)
+        run(seconds: 30 * 60, active: false)
+        XCTAssertNil(engine.state.idlePromptAt)
+        XCTAssertEqual(engine.state.studyByDay.values.reduce(0, +), 31 * 60, accuracy: 3)
+        // الجهاز نام (الساعة المستمرة تشمل النوم): يكمّل لحد ساعتين من وقت ما انطفت
+        clock.advance(3 * 3600)
+        engine.tick()
+        XCTAssertEqual(engine.state.phase, .shortBreak, "وصل ٥٠ دقيقة وبدأ البريك")
+        engine.setScreenOff(false)
+        XCTAssertNil(engine.state.screenOffAt)
+    }
+
+    func testCarryOverWhenYesterdaysShareIsNotDone() throws {
+        try start()
+        var st = engine.state
+        let today = st.dayKey
+        st.planTargetByDay = [today: 2]
+        engine.adopt(st, now: engine.now)
+        clock.advance(86400)
+        engine.tick()
+        let c = try XCTUnwrap(engine.state.carryOver)
+        XCTAssertEqual(c.missed, 2)
+        XCTAssertFalse(c.seen)
+        XCTAssertNotNil(engine.state.planTargetByDay?[engine.state.dayKey])
+        engine.markCarryOverSeen()
+        XCTAssertEqual(engine.state.carryOver?.seen, true)
     }
 }

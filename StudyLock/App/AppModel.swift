@@ -1,0 +1,369 @@
+import SwiftUI
+import AppKit
+import Observation
+
+/// حالة الاختبار الجاري في الواجهة (الإجابات قبل التسليم).
+struct TestSession: Equatable {
+    var paper: TestPaper
+    var answers: [String: AnswerValue] = [:]
+    var index = 0
+    var flagged: Set<String> = []
+    var confirmSubmit = false
+    var confirmExit = false
+
+    var current: PaperQuestion { paper.questions[index] }
+    var allAnswered: Bool { paper.questions.allSatisfy { answers[$0.key] != nil } }
+}
+
+enum AwayTransition: Equatable {
+    case none
+    /// حركة الفتح: العنوان ثم الماء ينحسر.
+    case opening(Phase)
+    /// رجوع القفل: الماء يطلع ويغطي الشاشة.
+    case closing
+}
+
+/// الواجهة تاخذ كل شي من الحارس (هنا StateEngine داخل التطبيق في نسخة التطوير)، وما تقرر شي بنفسها.
+@MainActor
+@Observable
+final class AppModel {
+    enum Tab: Hashable { case subject(String), progress, mistakes }
+    enum StudyMode: Hashable { case pdf, web }
+
+    // المصدر
+    let content: ContentLoader?
+    let core: GuardClient?
+    let fakeClock: FakeClock?
+    var loadError: String?
+
+    // نسخة من حالة الحارس، تتحدث كل ثانية
+    private(set) var state = CoreState()
+    private(set) var now = Date()
+    private(set) var tickCount = 0
+
+    // التنقل
+    var tab: Tab = .progress
+    var lessonBySubject: [String: String] = [:]
+    var mode: StudyMode = .pdf
+    var reading = false
+    var calcOpen = false
+    var notesOpen = false
+    var test: TestSession?
+    var result: TestResult?
+    var showGuardian = false
+    var guardianStartInEdit = false
+    var editingProgress = false
+    var pendingExempt: [String: Bool] = [:]
+    var guardianToken: String?
+    var guardianViaCode = false
+    var mealConfirm = false
+    var dueBannerHidden = false
+    var showDevPanel = false
+    var awayTransition: AwayTransition = .none
+    var lastTransition = Date()
+    var lastInputAt = Date()
+    var reportingQuestion: String?
+
+    /// يتغير لما الشكل المطلوب للنوافذ يتغير (KioskController يراقبه).
+    var onWindowModeChange: (() -> Void)?
+
+    private var timer: Timer?
+    private var lastActivityReport = Date.distantPast
+
+    init() {
+        var content: ContentLoader?
+        var core: GuardClient?
+        var fake: FakeClock?
+        var err: String?
+        do {
+            let c = try ContentLoader()
+            content = c
+            #if DEV_ESCAPE
+            // نسخة التطوير: منطق الحالات داخل التطبيق، مع ساعة مزيفة.
+            let answers: AnswerPack
+            do { answers = try DevPaths.loadAnswers() } catch {
+                answers = [:]
+                err = "ملف الإجابات ناقص: \(DevPaths.answersPack.path)"
+            }
+            let clock = FakeClock()
+            fake = clock
+            let engine = StateEngine(catalog: c.catalog, answers: answers, clock: clock,
+                                     store: FileStateStore(directory: DevPaths.stateDir),
+                                     questions: { [weak c] key in c?.questions(lessonKey: key) ?? [] })
+            core = GuardClient(local: engine)
+            #else
+            // نسخة الإصدار: الحارس هو المرجع، والإجابات عنده بس.
+            core = GuardClient(remoteCatalog: c.catalog, questions: { [weak c] key in c?.questions(lessonKey: key) ?? [] })
+            #endif
+        } catch {
+            err = "ملف المحتوى ناقص: \(error.localizedDescription)"
+        }
+        self.content = content
+        self.core = core
+        self.fakeClock = fake
+        self.loadError = err
+        if let core {
+            if core.state.phase == .testing { core.abandonTest() }
+            sync()
+            if let first = selectedSubjects.first { tab = .subject(first.id) }
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+    }
+
+    // MARK: - المزامنة
+
+    private func sync() {
+        guard let core else { return }
+        state = core.state
+        now = core.now
+    }
+
+    func tick() {
+        guard let core else { return }
+        let before = core.state.phase
+        core.tick()
+        let after = core.state.phase
+        sync()
+        tickCount += 1
+        if before != after { phaseChanged(from: before, to: after) } else { onWindowModeChange?() }
+        if after.isAway, let r = core.awayRemaining, r <= 60, !core.state.lastMinuteWarned, after != .paused {
+            core.markLastMinuteWarned()
+            NSSound(named: "Glass")?.play()
+            sync()
+        }
+    }
+
+    /// كل استدعاء يغيّر الحالة يمر من هنا عشان الواجهة تتحدث ويتعامل مع تغيّر الحالة.
+    func perform(_ body: (GuardClient) throws -> Void) rethrows {
+        guard let core else { return }
+        let before = core.state.phase
+        try body(core)
+        sync()
+        let after = core.state.phase
+        if before != after { phaseChanged(from: before, to: after) }
+    }
+
+    private func phaseChanged(from: Phase, to: Phase) {
+        markTransition()
+        if from.isLocked && to.isAway {
+            awayTransition = .opening(to)
+            test = nil
+            calcOpen = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(reduceMotion ? 0.35 : 1.95))
+                if case .opening = self.awayTransition { self.awayTransition = .none }
+                self.onWindowModeChange?()
+            }
+        } else if from.isAway && to.isLocked {
+            showGuardian = false
+            awayTransition = .closing
+            onWindowModeChange?()
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(reduceMotion ? 0.35 : 1.7))
+                if self.awayTransition == .closing { self.awayTransition = .none }
+            }
+        } else {
+            if to == .finished { test = nil; result = nil; showGuardian = false }
+            onWindowModeChange?()
+        }
+    }
+
+    var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    // MARK: - النشاط والحركة
+
+    func markTransition() { lastTransition = Date() }
+
+    /// الحركة المتكررة توقف بعد ٦٠ ثانية من آخر انتقال وأثناء القراءة.
+    var ambient: Bool {
+        _ = tickCount
+        return !reading && Date().timeIntervalSince(lastTransition) < 60
+    }
+
+    func userActivity() {
+        lastInputAt = Date()
+        guard Date().timeIntervalSince(lastActivityReport) > 2 else { return }
+        lastActivityReport = Date()
+        core?.reportActivity(.input)
+    }
+
+    func videoActivity() {
+        lastInputAt = Date()
+        core?.reportActivity(.video)
+    }
+
+    var isNight: Bool {
+        _ = tickCount
+        guard state.phase.isLocked, test == nil else { return false }
+        return Date().timeIntervalSince(lastInputAt) > settings.nightIdleMinutes * 60
+    }
+
+    // MARK: - المحتوى
+
+    var catalog: ContentCatalog? { content?.catalog }
+    var settings: StudySettings { catalog?.settings ?? StudySettings() }
+
+    var selectedSubjects: [Subject] {
+        guard let catalog else { return [] }
+        let keys = Set(state.period?.lessons ?? [])
+        return catalog.subjects.filter { s in keys.contains { LessonKey.subjectId($0) == s.id } }
+    }
+
+    func lessons(of subject: Subject) -> [(Unit, [Lesson])] {
+        let keys = Set(state.period?.lessons ?? [])
+        return subject.units.compactMap { u in
+            let ls = u.lessons.filter { keys.contains(LessonKey.make(subject.id, $0.id)) }
+            return ls.isEmpty ? nil : (u, ls)
+        }
+    }
+
+    func currentLessonKey(subject: Subject) -> String? {
+        if let k = lessonBySubject[subject.id] { return k }
+        if let k = core?.suggestedLesson(in: subject.id) { return k }
+        return lessons(of: subject).first.flatMap { u in u.1.first.map { LessonKey.make(subject.id, $0.id) } }
+    }
+
+    func progress(_ key: String) -> LessonProgress { state.progress[key] ?? LessonProgress() }
+
+    func subjectFraction(_ s: Subject) -> Double {
+        let keys = (state.period?.lessons ?? []).filter { LessonKey.subjectId($0) == s.id }
+        guard !keys.isEmpty else { return 0 }
+        return Double(keys.filter { progress($0).status.isComplete }.count) / Double(keys.count)
+    }
+
+    var overallFraction: Double {
+        let keys = state.period?.lessons ?? []
+        guard !keys.isEmpty else { return 0 }
+        return Double(keys.filter { progress($0).status.isComplete }.count) / Double(keys.count)
+    }
+
+    var suggestedKey: String? { _ = tickCount; return core?.suggestedLesson() }
+
+    var daysLeft: Int {
+        guard let d = state.period?.deadline else { return 0 }
+        return max(0, Int(ceil(d.timeIntervalSince(now) / 86400)))
+    }
+
+    var dueCount: Int { _ = tickCount; return core?.dueMistakes.count ?? 0 }
+
+    func select(tab: Tab) {
+        guard tab != self.tab else { return }
+        withAnimation(Motion.tab) { self.tab = tab }
+        markTransition()
+        if case .subject = tab {} else { core?.reportPage(lessonKey: nil, index: nil) }
+    }
+
+    func open(lessonKey: String) {
+        let sid = LessonKey.subjectId(lessonKey)
+        lessonBySubject[sid] = lessonKey
+        select(tab: .subject(sid))
+        markTransition()
+    }
+
+    // MARK: - الاختبار
+
+    func beginTest(lessonKey: String) {
+        do {
+            var paper: TestPaper?
+            try perform { paper = try $0.beginTest(lessonKey: lessonKey) }
+            if let paper { withAnimation(Motion.out(0.6)) { test = TestSession(paper: paper) } }
+            calcOpen = false; notesOpen = false
+        } catch { NSSound.beep() }
+    }
+
+    func beginReview(all: Bool) {
+        do {
+            var paper: TestPaper?
+            try perform { paper = try $0.beginReview(all: all) }
+            if let paper { withAnimation(Motion.out(0.6)) { test = TestSession(paper: paper) } }
+        } catch { NSSound.beep() }
+    }
+
+    func submitTest() {
+        guard let t = test else { return }
+        do {
+            var r: TestResult?
+            // نسكّر الاختبار قبل ما تتغير الحالة (البريك ممكن يبدأ بعد التسليم مباشرة).
+            test = nil
+            try perform { r = try $0.submitTest(answers: t.answers) }
+            if let r, !r.finishedPeriod { withAnimation(Motion.out(0.6)) { result = r } }
+        } catch { NSSound.beep() }
+    }
+
+    func abandonTest() {
+        test = nil
+        perform { $0.abandonTest() }
+    }
+
+    // MARK: - المواد بدون اختبارات
+
+    func pagesRemaining(_ key: String) -> Int { _ = tickCount; return core?.pagesRemaining(lessonKey: key) ?? 0 }
+
+    func markDone(_ key: String) {
+        do { try perform { try $0.markLessonDone(lessonKey: key) } } catch { NSSound.beep() }
+    }
+
+    // MARK: - الأكل والبريك
+
+    var mealAvailability: MealAvailability { _ = tickCount; return core?.mealAvailability() ?? .notNow }
+
+    func startMeal() {
+        mealConfirm = false
+        do { try perform { try $0.startMeal() } } catch { NSSound.beep() }
+    }
+
+    func endAwayEarly() {
+        do { try perform { try $0.endAwayEarly() } } catch { NSSound.beep() }
+    }
+
+    // MARK: - الشخص الثاني
+
+    func authorize(pin: String) -> AuthResult {
+        var r: AuthResult = .wrong(remaining: 0)
+        perform { r = $0.authorize(pin: pin) }
+        if case .ok(let t, let via) = r { guardianToken = t; guardianViaCode = via }
+        return r
+    }
+
+    func authorize(code: String) -> AuthResult {
+        var r: AuthResult = .invalidCode
+        perform { r = $0.authorize(emergencyCode: code) }
+        if case .ok(let t, let via) = r { guardianToken = t; guardianViaCode = via }
+        return r
+    }
+
+    var guardianSessionValid: Bool {
+        _ = tickCount
+        guard let t = guardianToken else { return false }
+        return core?.isSessionValid(t) ?? false
+    }
+
+    func guardianDo(_ body: (GuardClient, String) throws -> Void) -> Bool {
+        guard let t = guardianToken else { return false }
+        do { try perform { try body($0, t) }; return true } catch { NSSound.beep(); return false }
+    }
+
+    func closeGuardian() {
+        showGuardian = false
+        guardianToken = nil
+        guardianStartInEdit = false
+        onWindowModeChange?()
+    }
+
+    // MARK: - نسخة التطوير
+
+    /// نسخة التطوير بس: القفل متوقف بالمخرج السري.
+    var kioskBypassed = false
+
+    #if DEV_ESCAPE
+    func devAdvance(_ seconds: TimeInterval) { fakeClock?.advance(seconds); tick() }
+    func devAddStudy(_ seconds: TimeInterval) { perform { $0.devAddStudySeconds(seconds) } }
+    func devReset() {
+        kioskBypassed = true
+        try? FileManager.default.removeItem(at: DevPaths.stateDir)
+        NSApp.terminate(nil)
+    }
+    #endif
+}

@@ -1,0 +1,335 @@
+import SwiftUI
+import IOKit.ps
+import CoreWLAN
+import CoreAudio
+import AudioToolbox
+import CoreLocation
+import Observation
+
+/// الساعة والبطارية والواي فاي والصوت، لأن شريط النظام مخفي وقت القفل.
+@MainActor
+@Observable
+final class SystemStatus: NSObject, CLLocationManagerDelegate {
+    static let shared = SystemStatus()
+
+    var batteryPercent: Int?
+    var charging = false
+    var wifiOn = false
+    var ssid: String?
+    var rssi: Int = 0
+    var networks: [WiFiNetwork] = []
+    var scanning = false
+    var joinError: String?
+    var volume: Float = 0.5
+    var outputs: [AudioOutput] = []
+    var currentOutput: AudioDeviceID = 0
+
+    private var timer: Timer?
+    private let location = CLLocationManager()
+
+    struct WiFiNetwork: Identifiable, Hashable {
+        var id: String { ssid }
+        let ssid: String
+        let rssi: Int
+        let secure: Bool
+        let network: CWNetwork
+    }
+
+    struct AudioOutput: Identifiable, Hashable {
+        let id: AudioDeviceID
+        let name: String
+    }
+
+    func start() {
+        // macOS يطلب إذن الموقع عشان يعرض أسماء الشبكات.
+        location.delegate = self
+        if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() }
+        refresh()
+        timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {}
+
+    func refresh() {
+        refreshBattery()
+        refreshWiFi()
+        refreshAudio()
+    }
+
+    // MARK: البطارية
+
+    private func refreshBattery() {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { batteryPercent = nil; return }
+        for src in list {
+            guard let d = IOPSGetPowerSourceDescription(info, src)?.takeUnretainedValue() as? [String: Any] else { continue }
+            if let cap = d[kIOPSCurrentCapacityKey] as? Int, let max = d[kIOPSMaxCapacityKey] as? Int, max > 0 {
+                batteryPercent = cap * 100 / max
+                charging = (d[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
+                return
+            }
+        }
+        batteryPercent = nil
+    }
+
+    // MARK: الواي فاي
+
+    private var iface: CWInterface? { CWWiFiClient.shared().interface() }
+
+    private func refreshWiFi() {
+        guard let i = iface else { wifiOn = false; return }
+        wifiOn = i.powerOn()
+        ssid = i.ssid()
+        rssi = i.rssiValue()
+    }
+
+    func scan() {
+        guard let i = iface else { return }
+        scanning = true
+        joinError = nil
+        Task.detached {
+            let found = (try? i.scanForNetworks(withName: nil)) ?? []
+            await MainActor.run { self.applyScan(found) }
+        }
+    }
+
+    private func applyScan(_ found: Set<CWNetwork>) {
+        do {
+            var bySSID: [String: WiFiNetwork] = [:]
+            for n in found {
+                guard let name = n.ssid, !name.isEmpty else { continue }
+                let item = WiFiNetwork(ssid: name, rssi: n.rssiValue, secure: !n.supportsSecurity(.none), network: n)
+                if let old = bySSID[name], old.rssi >= item.rssi { continue }
+                bySSID[name] = item
+            }
+            networks = bySSID.values.sorted { $0.rssi > $1.rssi }
+            scanning = false
+        }
+    }
+
+    func join(_ n: WiFiNetwork, password: String?) {
+        guard let i = iface else { return }
+        do {
+            try i.associate(to: n.network, password: password)
+            joinError = nil
+            refreshWiFi()
+        } catch {
+            joinError = "ما قدرنا نتصل. تأكد من كلمة السر."
+        }
+    }
+
+    func setWiFi(on: Bool) {
+        try? iface?.setPower(on)
+        refreshWiFi()
+    }
+
+    var wifiBars: Int {
+        guard wifiOn, ssid != nil else { return 0 }
+        switch rssi { case ..<(-80): return 1; case ..<(-67): return 2; default: return 3 }
+    }
+
+    // MARK: الصوت
+
+    private func refreshAudio() {
+        currentOutput = Self.defaultOutput()
+        volume = Self.getVolume(currentOutput) ?? volume
+        outputs = Self.outputDevices()
+    }
+
+    func setVolume(_ v: Float) {
+        volume = v
+        Self.setVolume(currentOutput, v)
+    }
+
+    func setOutput(_ id: AudioDeviceID) {
+        var dev = id
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                              mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &dev)
+        refreshAudio()
+    }
+
+    nonisolated static func defaultOutput() -> AudioDeviceID {
+        var id = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                              mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id)
+        return id
+    }
+
+    nonisolated static func getVolume(_ id: AudioDeviceID) -> Float? {
+        var v = Float32(0)
+        var size = UInt32(MemoryLayout<Float32>.size)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                                              mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectHasProperty(id, &addr) == true else { return nil }
+        return AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &v) == noErr ? v : nil
+    }
+
+    nonisolated static func setVolume(_ id: AudioDeviceID, _ value: Float) {
+        var v = Float32(max(0, min(1, value)))
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                                              mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectHasProperty(id, &addr) == true else { return }
+        AudioObjectSetPropertyData(id, &addr, 0, nil, UInt32(MemoryLayout<Float32>.size), &v)
+    }
+
+    nonisolated static func outputDevices() -> [AudioOutput] {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                              mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr else { return [] }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids.compactMap { id in
+            var sAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+                                                   mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+            var sSize: UInt32 = 0
+            AudioObjectGetPropertyDataSize(id, &sAddr, 0, nil, &sSize)
+            guard sSize > 0 else { return nil }
+            var nAddr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName,
+                                                   mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var name: Unmanaged<CFString>?
+            var nSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            AudioObjectGetPropertyData(id, &nAddr, 0, nil, &nSize, &name)
+            return AudioOutput(id: id, name: (name?.takeRetainedValue() as String?) ?? "مخرج صوت")
+        }
+    }
+}
+
+// MARK: - الواجهة
+
+struct StatusCluster: View {
+    @State private var status = SystemStatus.shared
+    @State private var showWiFi = false
+    @State private var showSound = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(AR.time(ctx.date)).font(MojFont.text(15, .medium)).monospacedDigit()
+            }
+            .padding(.horizontal, 8)
+            if let b = status.batteryPercent {
+                HStack(spacing: 4) {
+                    Image(systemName: batteryIcon(b))
+                    Text(AR.percent(Double(b))).font(MojFont.text(13))
+                }
+                .padding(.horizontal, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("البطارية \(AR.percent(Double(b)))")
+            }
+            Button { showWiFi.toggle(); if showWiFi { status.scan() } } label: {
+                Image(systemName: status.wifiOn ? (status.wifiBars > 0 ? "wifi" : "wifi.exclamationmark") : "wifi.slash")
+            }
+            .buttonStyle(.mojGhost)
+            .accessibilityLabel("الواي فاي")
+            .popover(isPresented: $showWiFi, arrowEdge: .bottom) { WiFiPopover().environment(\.layoutDirection, .rightToLeft) }
+            Button { showSound.toggle() } label: {
+                Image(systemName: status.volume < 0.01 ? "speaker.slash.fill" : (status.volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill"))
+            }
+            .buttonStyle(.mojGhost)
+            .accessibilityLabel("الصوت")
+            .popover(isPresented: $showSound, arrowEdge: .bottom) { SoundPopover().environment(\.layoutDirection, .rightToLeft) }
+        }
+        .font(.system(size: 15, weight: .medium))
+        .foregroundStyle(Moj.ink)
+        .padding(.horizontal, 8)
+        .frame(minHeight: 44)
+        .mojCard(radius: 999)
+    }
+
+    private func batteryIcon(_ b: Int) -> String {
+        if status.charging { return "battery.100.bolt" }
+        switch b { case ..<13: return "battery.0"; case ..<38: return "battery.25"; case ..<63: return "battery.50"; case ..<88: return "battery.75"; default: return "battery.100" }
+    }
+}
+
+struct WiFiPopover: View {
+    @State private var status = SystemStatus.shared
+    @State private var joining: SystemStatus.WiFiNetwork?
+    @State private var password = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("الواي فاي").mojText(16, .semibold)
+                Spacer()
+                Toggle("", isOn: Binding(get: { status.wifiOn }, set: { status.setWiFi(on: $0) })).toggleStyle(.switch).labelsHidden()
+            }
+            if let s = status.ssid { Text("متصل: \(s)").mojText(14, .regular, Moj.tealText) }
+            Divider()
+            if status.scanning { ProgressView().controlSize(.small) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(status.networks) { n in
+                        Button {
+                            if n.secure { joining = n; password = "" } else { status.join(n, password: nil) }
+                        } label: {
+                            HStack {
+                                Image(systemName: "wifi")
+                                Text(n.ssid).mojText(14)
+                                Spacer()
+                                if n.secure { Image(systemName: "lock.fill").font(.system(size: 11)) }
+                            }
+                            .padding(.vertical, 6).padding(.horizontal, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if !status.scanning && status.networks.isEmpty {
+                        Text("ما لقينا شبكات. لو الأسماء ما تظهر، فعّل إذن الموقع لموج من حساب المدير.").mojText(13, .regular, Moj.muted)
+                    }
+                }
+            }
+            .frame(maxHeight: 260)
+            if let n = joining {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("كلمة سر \(n.ssid)").mojText(14, .medium)
+                    SecureField("", text: $password).textFieldStyle(.roundedBorder)
+                    HStack {
+                        Button("اتصل") { status.join(n, password: password); joining = nil }.buttonStyle(.moj(.primary, size: 14, height: 36))
+                        Button("إلغاء") { joining = nil }.buttonStyle(.moj(.ghost, size: 14, height: 36))
+                    }
+                }
+            }
+            if let e = status.joinError { Text(e).mojText(13, .regular, Moj.danger) }
+        }
+        .padding(16)
+        .frame(width: 320)
+    }
+}
+
+struct SoundPopover: View {
+    @State private var status = SystemStatus.shared
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("الصوت").mojText(16, .semibold)
+            HStack {
+                Image(systemName: "speaker.fill")
+                Slider(value: Binding(get: { Double(status.volume) }, set: { status.setVolume(Float($0)) }), in: 0...1)
+                Image(systemName: "speaker.wave.3.fill")
+            }
+            .environment(\.layoutDirection, .leftToRight)
+            Divider()
+            Text("المخرج").mojText(13, .medium, Moj.muted)
+            ForEach(status.outputs) { o in
+                Button { status.setOutput(o.id) } label: {
+                    HStack {
+                        Image(systemName: o.id == status.currentOutput ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(o.id == status.currentOutput ? Moj.tealText : Moj.outline)
+                        Text(o.name).mojText(14)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .frame(width: 300)
+    }
+}

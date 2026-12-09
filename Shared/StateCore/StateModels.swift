@@ -1,0 +1,253 @@
+import Foundation
+
+public enum Phase: String, Codable, Sendable {
+    case setup, scheduled, studying, testing, shortBreak, longBreak, meal, paused, finished
+
+    /// الجهاز مقفل في هذي الحالات.
+    public var isLocked: Bool { self == .studying || self == .testing }
+    /// الجهاز مفتوح مؤقتاً.
+    public var isAway: Bool { self == .shortBreak || self == .longBreak || self == .meal || self == .paused }
+}
+
+public enum FinishReason: String, Codable, Sendable { case allLessonsDone, deadlineReached, guardianEnded }
+
+public struct PeriodConfig: Codable, Hashable, Sendable {
+    public var start: Date
+    public var deadline: Date
+    public var timeZoneId: String
+    public var lessons: [String]
+    public init(start: Date, deadline: Date, timeZoneId: String = TimeZone.current.identifier, lessons: [String]) {
+        self.start = start; self.deadline = deadline; self.timeZoneId = timeZoneId; self.lessons = lessons
+    }
+    public var timeZone: TimeZone { TimeZone(identifier: timeZoneId) ?? .current }
+}
+
+public enum LessonStatus: String, Codable, Sendable { case notStarted, passed, done, exempt
+    public var isComplete: Bool { self != .notStarted }
+}
+public enum ProgressSource: String, Codable, Sendable { case test, pages, guardian }
+
+public struct LessonProgress: Codable, Hashable, Sendable {
+    public var status: LessonStatus = .notStarted
+    public var source: ProgressSource?
+    public var bestScore: Double?
+    public var lastPage: Int = 0
+    public var attempts: Int = 0
+    public var failedAttempts: Int = 0
+    /// الحالة قبل الإعفاء، عشان ترجع لو انشال الإعفاء.
+    public var statusBeforeExempt: LessonStatus?
+    public init() {}
+}
+
+public struct TestAttempt: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var lessonKey: String?
+    public var isReview: Bool
+    public var startedAt: Date
+    public var duration: TimeInterval
+    public var score: Double?
+    public var wrongQuestionKeys: [String]
+    public var submitted: Bool
+}
+
+public struct ActiveTest: Codable, Hashable, Sendable {
+    public var attemptId: String
+    public var lessonKey: String?
+    public var isReview: Bool
+    public var questionKeys: [String]
+    public var startedAt: Date
+}
+
+public struct Mistake: Codable, Hashable, Identifiable, Sendable {
+    public var id: String { questionKey }
+    public var questionKey: String
+    public var lessonKey: String
+    public var lastAnswer: AnswerValue?
+    public var wrongCount: Int
+    public var correctStreak: Int
+    public var nextReview: Date
+    public var lastWrong: Date
+}
+
+public enum ReportReason: String, Codable, CaseIterable, Sendable { case wrongAnswer, incomplete, unrelated }
+
+public struct QuestionReport: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var questionKey: String
+    public var reason: ReportReason
+    public var note: String
+    public var date: Date
+    public var excluded: Bool
+}
+
+public enum EventKind: String, Codable, Sendable { case shortBreak, longBreak, meal, paused, test, shutdown, clockTamper }
+
+public struct EventRecord: Codable, Hashable, Sendable {
+    public var kind: EventKind
+    public var start: Date
+    public var end: Date?
+}
+
+public struct HourGoal: Codable, Hashable, Sendable {
+    public var targetPages: Int
+    public var readPages: Int
+    public var achieved: Bool
+    public var startedAt: Date
+    public var lessonKey: String?
+}
+
+public enum GuardianActionKind: String, Codable, Sendable { case pause, resume, endPeriod, exempt, changePin }
+
+public struct GuardianAction: Codable, Hashable, Sendable {
+    public var kind: GuardianActionKind
+    public var date: Date
+    public var viaCode: Bool
+    public var detail: String?
+}
+
+public struct SecurityState: Codable, Hashable, Sendable {
+    public var pinHash: String?
+    public var pinSalt: String?
+    public var pinLength: Int = 0
+    public var failedCount: Int = 0
+    public var lockoutLevel: Int = 0
+    public var lockedUntil: Date?
+    public var totpSecret: String?
+    public var totpConfirmed: Bool = false
+    public var lastUsedTotpCounter: Int64 = 0
+    public init() {}
+}
+
+public struct PeriodSummary: Codable, Hashable, Sendable {
+    public var start: Date
+    public var end: Date
+    public var reason: FinishReason
+    public var studySeconds: Double
+    public var lessonsCompleted: Int
+    public var lessonsTotal: Int
+    public var averageScore: Double?
+    public var longestDaySeconds: Double
+}
+
+public struct CoreState: Codable, Sendable {
+    public var schemaVersion = 1
+    public var phase: Phase = .setup
+    public var period: PeriodConfig?
+
+    // البريك والأكل والإيقاف
+    public var awayStartedAt: Date?
+    public var awayEndsAt: Date?
+    public var lastMinuteWarned = false
+    public var breakDue = false
+    public var studySecondsSinceBreak: Double = 0
+    public var breaksToday = 0
+    public var mealsToday: [Date] = []
+    public var dayKey: String = ""
+
+    // النشاط
+    public var lastActivityAt: Date?
+    public var pendingStatsSeconds: Double = 0
+    public var currentPage: CurrentPage?
+
+    // التقدم
+    public var progress: [String: LessonProgress] = [:]
+    public var pageSeconds: [String: [String: Double]] = [:]
+    public var attempts: [TestAttempt] = []
+    public var activeTest: ActiveTest?
+    public var mistakes: [String: Mistake] = [:]
+    public var reports: [QuestionReport] = []
+
+    // الإحصائيات
+    public var events: [EventRecord] = []
+    public var studyByDay: [String: Double] = [:]
+    public var studyBySubject: [String: Double] = [:]
+    public var completionsByDay: [String: Int] = [:]
+    public var achievementsByHour: [String: Int] = [:]
+    public var hourGoal: HourGoal?
+    public var goalsAchieved = 0
+    public var goalsTotal = 0
+
+    // الأمان
+    public var security = SecurityState()
+    public var guardianActions: [GuardianAction] = []
+
+    // النهاية
+    public var finishReason: FinishReason?
+    public var finishedAt: Date?
+    public var archive: [PeriodSummary] = []
+
+    // الوقت
+    public var lastKnownWallClock: Date?
+    public var lastSavedAt: Date?
+
+    public init() {}
+}
+
+public struct CurrentPage: Codable, Hashable, Sendable {
+    public var lessonKey: String
+    public var index: Int
+}
+
+// MARK: - ما يرجع للتطبيق
+
+public struct PaperQuestion: Codable, Hashable, Identifiable, Sendable {
+    public var id: String { key }
+    public var key: String
+    public var lessonKey: String
+    public var question: Question
+}
+
+public struct TestPaper: Codable, Hashable, Sendable {
+    public var attemptId: String
+    public var lessonKey: String?
+    public var isReview: Bool
+    public var questions: [PaperQuestion]
+}
+
+public struct WrongItem: Codable, Hashable, Identifiable, Sendable {
+    public var id: String { key }
+    public var key: String
+    public var question: Question
+    public var yourAnswer: AnswerValue?
+    public var correct: AnswerValue
+    public var explanation: String?
+}
+
+public struct TestResult: Codable, Hashable, Sendable {
+    public var lessonKey: String?
+    public var isReview: Bool
+    public var score: Double
+    public var correctCount: Int
+    public var total: Int
+    public var passed: Bool
+    public var wasAlreadyPassed: Bool
+    public var bestScore: Double?
+    public var wrong: [WrongItem]
+    public var finishedPeriod: Bool
+    public var breakStarted: Bool
+    public var reviewCleared: Int
+    public var reviewRemaining: Int
+}
+
+public enum MealAvailability: Codable, Hashable, Sendable {
+    case available(remaining: Int)
+    case waitUntil(Date)
+    case noneLeftToday
+    case notNow
+}
+
+public enum AuthResult: Codable, Hashable, Sendable {
+    case ok(token: String, viaCode: Bool)
+    case wrong(remaining: Int)
+    case locked(until: Date)
+    case invalidCode
+}
+
+public enum EngineError: Error, Codable, Equatable, Sendable {
+    case notAllowedNow
+    case unauthorized
+    case invalidPin
+    case unknownLesson
+    case pagesIncomplete(remaining: Int)
+    case notConfigured
+}

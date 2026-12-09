@@ -1,0 +1,19 @@
+name: Build StudyLock.dmg
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app || true
+      - name: StateCore tests
+        run: swift test
+      - name: Build release + DMG
+        run: ./build-release.command
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyLock-dmg
+          path: Dist/StudyLock.dmg

@@ -1,0 +1,794 @@
+import Foundation
+
+/// آلة الحالات. نفس الكود يشتغل داخل التطبيق في نسخة التطوير، وداخل الحارس في النسخة النهائية.
+/// كل قرار (متى ينفتح الجهاز، متى يرجع القفل، التصحيح، الرقم السري) هنا بس.
+public final class StateEngine {
+    public private(set) var state: CoreState
+    public let catalog: ContentCatalog
+    public var settings: StudySettings { catalog.settings }
+    public let clock: StudyClock
+    /// الوقت الفعّال بعد حماية الساعة (آخر tick).
+    public private(set) var now: Date
+
+    private let answers: AnswerPack
+    private let questionProvider: (String) -> [Question]
+    private let store: StateStore?
+    private var lastContinuous: TimeInterval
+    private var lastSaveContinuous: TimeInterval
+    private var lastWallSaveContinuous: TimeInterval
+    private var sessions: [String: (expires: Date, viaCode: Bool)] = [:]
+    private var questionCache: [String: [Question]] = [:]
+
+    public init(catalog: ContentCatalog, answers: AnswerPack, clock: StudyClock,
+                store: StateStore? = nil, questions: @escaping (String) -> [Question]) {
+        self.catalog = catalog
+        self.answers = answers
+        self.clock = clock
+        self.store = store
+        self.questionProvider = questions
+        self.state = store?.load() ?? CoreState()
+        self.lastContinuous = clock.continuousSeconds
+        self.lastSaveContinuous = lastContinuous
+        self.lastWallSaveContinuous = lastContinuous
+        self.now = clock.wallNow
+        self.now = protectedNow(delta: 0)
+        state.currentPage = nil
+        // الجهاز كان مطفي أو التطبيق كان مسكّر: الوقت هذا ما ينحسب مذاكرة.
+        if let saved = state.lastSavedAt, now.timeIntervalSince(saved) > 30, state.phase.isLocked {
+            state.events.append(EventRecord(kind: .shutdown, start: saved, end: now))
+            state.pendingStatsSeconds = 0
+        }
+        if state.phase == .testing, state.activeTest == nil { state.phase = .studying }
+        rollDayIfNeeded()
+        advance(delta: 0)
+    }
+
+    // MARK: - الوقت
+
+    private var timeZone: TimeZone { state.period?.timeZone ?? .current }
+
+    private func protectedNow(delta: TimeInterval) -> Date {
+        let wall = clock.wallNow
+        guard let last = state.lastKnownWallClock else { return wall }
+        // لو ساعة الجهاز رجعت لورا أكثر من دقيقتين: نتجاهلها ونكمل من آخر وقت معروف.
+        if wall < last.addingTimeInterval(-120) {
+            let t = max(last, now).addingTimeInterval(delta)
+            if state.events.last?.kind != .clockTamper || (state.events.last?.start ?? .distantPast) < t.addingTimeInterval(-600) {
+                state.events.append(EventRecord(kind: .clockTamper, start: t, end: wall))
+            }
+            return t
+        }
+        return wall
+    }
+
+    /// يُستدعى كل ثانية.
+    public func tick() {
+        let mono = clock.continuousSeconds
+        var delta = mono - lastContinuous
+        if delta < 0 { delta = 0 }
+        lastContinuous = mono
+        now = protectedNow(delta: delta)
+        if now > (state.lastKnownWallClock ?? .distantPast), mono - lastWallSaveContinuous >= 30 || state.lastKnownWallClock == nil {
+            state.lastKnownWallClock = now
+            lastWallSaveContinuous = mono
+        }
+        rollDayIfNeeded()
+        advance(delta: delta)
+        if mono - lastSaveContinuous >= 10 { save() }
+    }
+
+    public func save() {
+        state.lastSavedAt = now
+        state.lastKnownWallClock = max(state.lastKnownWallClock ?? now, now)
+        lastSaveContinuous = clock.continuousSeconds
+        store?.save(state)
+    }
+
+    private func rollDayIfNeeded() {
+        let key = DayMath.dayKey(now, timeZone: timeZone, dayStart: settings.dayStartOffsetSeconds)
+        if key != state.dayKey {
+            state.dayKey = key
+            state.breaksToday = 0
+            state.mealsToday = []
+        }
+    }
+
+    private func advance(delta: TimeInterval) {
+        switch state.phase {
+        case .setup, .finished:
+            return
+        case .scheduled:
+            if let p = state.period, now >= p.start { enterStudyingFresh() }
+            return
+        default:
+            break
+        }
+        if let p = state.period, now >= p.deadline {
+            finish(.deadlineReached)
+            return
+        }
+        switch state.phase {
+        case .studying, .testing:
+            let breakCounted = activeOverlap(delta: delta, idle: settings.breakIdleMinutes * 60)
+            state.studySecondsSinceBreak += breakCounted
+            let statsCounted = activeOverlap(delta: delta, idle: settings.statsIdleMinutes * 60)
+            state.pendingStatsSeconds += statsCounted
+            if let last = state.lastActivityAt, now.timeIntervalSince(last) > settings.statsIdleMinutes * 60 {
+                state.pendingStatsSeconds = 0
+            }
+            if state.phase == .studying { accumulatePage(statsCounted) }
+            if state.studySecondsSinceBreak >= settings.studyMinutes * 60 {
+                if state.phase == .studying { startBreak() } else { state.breakDue = true }
+            }
+        case .shortBreak, .longBreak, .meal, .paused:
+            if let end = state.awayEndsAt, now >= end { returnFromAway() }
+        default:
+            break
+        }
+    }
+
+    /// كم ثانية من آخر delta كانت ضمن فترة النشاط (آخر نشاط + مدة السكون).
+    private func activeOverlap(delta: TimeInterval, idle: TimeInterval) -> TimeInterval {
+        guard delta > 0, let last = state.lastActivityAt else { return 0 }
+        let windowEnd = last.addingTimeInterval(idle)
+        let start = now.addingTimeInterval(-delta)
+        let overlap = min(now, windowEnd).timeIntervalSince(start)
+        return max(0, min(delta, overlap))
+    }
+
+    // MARK: - النشاط والصفحات
+
+    public enum ActivityKind: String, Codable, Sendable { case input, video, scroll }
+
+    public func reportActivity(_ kind: ActivityKind = .input) {
+        if let last = state.lastActivityAt, now.timeIntervalSince(last) <= settings.statsIdleMinutes * 60 {
+            commitPendingStats()
+        } else {
+            state.pendingStatsSeconds = 0
+        }
+        state.lastActivityAt = now
+    }
+
+    private func commitPendingStats() {
+        let s = state.pendingStatsSeconds
+        guard s > 0 else { return }
+        state.pendingStatsSeconds = 0
+        state.studyByDay[state.dayKey, default: 0] += s
+        let subject = state.currentPage.map { LessonKey.subjectId($0.lessonKey) }
+            ?? state.activeTest?.lessonKey.map(LessonKey.subjectId)
+        if let subject { state.studyBySubject[subject, default: 0] += s }
+    }
+
+    /// التطبيق يبلّغ كل ما تتغير الصفحة. nil = المستخدم مو على صفحة منهج (مثلاً في الشروحات).
+    public func reportPage(lessonKey: String?, index: Int?) {
+        guard let lessonKey, let index else { state.currentPage = nil; return }
+        state.currentPage = CurrentPage(lessonKey: lessonKey, index: index)
+        state.progress[lessonKey, default: LessonProgress()].lastPage = index
+    }
+
+    private func accumulatePage(_ seconds: TimeInterval) {
+        guard seconds > 0, let cp = state.currentPage else { return }
+        let k = String(cp.index)
+        let before = state.pageSeconds[cp.lessonKey]?[k] ?? 0
+        let after = before + seconds
+        state.pageSeconds[cp.lessonKey, default: [:]][k] = after
+        if before < settings.secondsPerPage && after >= settings.secondsPerPage {
+            pageRead()
+        }
+    }
+
+    private func pageRead() {
+        guard var g = state.hourGoal, !g.achieved else { return }
+        g.readPages += 1
+        if g.readPages >= g.targetPages {
+            g.achieved = true
+            state.goalsAchieved += 1
+            state.achievementsByHour[String(DayMath.hour(now, timeZone: timeZone)), default: 0] += 1
+        }
+        state.hourGoal = g
+    }
+
+    public func pagesRemaining(lessonKey: String) -> Int {
+        guard let ref = catalog.lesson(key: lessonKey) else { return 0 }
+        let secs = state.pageSeconds[lessonKey] ?? [:]
+        return (0..<ref.lesson.pageCount).filter { (secs[String($0)] ?? 0) < settings.secondsPerPage }.count
+    }
+
+    public func secondsOnPage(lessonKey: String, index: Int) -> Double {
+        state.pageSeconds[lessonKey]?[String(index)] ?? 0
+    }
+
+    // MARK: - الإعداد
+
+    public func setPin(_ pin: String) throws {
+        guard state.phase == .setup else { throw EngineError.notAllowedNow }
+        try storePin(pin)
+    }
+
+    private func storePin(_ pin: String) throws {
+        guard pin.count >= settings.pinMinDigits, pin.allSatisfy({ $0.isASCII && $0.isNumber }) else { throw EngineError.invalidPin }
+        let salt = Hash.randomBytes(16)
+        let hash = Hash.pbkdf2(password: Array(pin.utf8), salt: salt, iterations: 5_000)
+        state.security.pinSalt = Hash.hex(salt)
+        state.security.pinHash = Hash.hex(hash)
+        state.security.pinLength = pin.count
+        state.security.failedCount = 0
+        save()
+    }
+
+    public var hasPin: Bool { state.security.pinHash != nil }
+
+    /// يرجع السر بصيغة Base32 ورابط otpauth لرمز QR.
+    public func createEmergencySecret() throws -> (secret: String, url: String) {
+        guard state.phase == .setup else { throw EngineError.notAllowedNow }
+        let secret = Base32.encode(Hash.randomBytes(20))
+        state.security.totpSecret = secret
+        state.security.totpConfirmed = false
+        save()
+        return (secret, TOTP.provisioningURL(secretBase32: secret))
+    }
+
+    public func confirmEmergencyCode(_ code: String) -> Bool {
+        guard let s = state.security.totpSecret, let key = Base32.decode(s),
+              let c = TOTP.match(code: code, secret: key, at: now) else { return false }
+        state.security.totpConfirmed = true
+        state.security.lastUsedTotpCounter = c
+        save()
+        return true
+    }
+
+    public func startPeriod(_ config: PeriodConfig) throws {
+        guard state.phase == .setup else { throw EngineError.notAllowedNow }
+        guard hasPin, state.security.totpConfirmed, !config.lessons.isEmpty, config.deadline > now,
+              config.deadline > config.start else { throw EngineError.notConfigured }
+        state.period = config
+        for key in config.lessons where state.progress[key] == nil { state.progress[key] = LessonProgress() }
+        state.dayKey = ""
+        rollDayIfNeeded()
+        if config.start <= now { enterStudyingFresh() } else { state.phase = .scheduled }
+        save()
+    }
+
+    private func enterStudyingFresh() {
+        state.phase = .studying
+        state.lastActivityAt = now
+        state.studySecondsSinceBreak = 0
+        startHourGoal()
+    }
+
+    // MARK: - هدف الساعة والدرس المقترح
+
+    private func startHourGoal() {
+        let readPages = state.pageSeconds.values.reduce(0) { acc, pages in
+            acc + pages.values.filter { $0 >= settings.secondsPerPage }.count
+        }
+        let studied = state.studyByDay.values.reduce(0, +)
+        var target = 8
+        if studied >= 30 * 60, readPages > 0 {
+            let perMinute = Double(readPages) / (studied / 60)
+            target = Int((perMinute * settings.studyMinutes).rounded())
+        }
+        target = min(40, max(3, target))
+        state.hourGoal = HourGoal(targetPages: target, readPages: 0, achieved: false, startedAt: now, lessonKey: suggestedLesson())
+        state.goalsTotal += 1
+    }
+
+    public var selectedLessons: [String] { state.period?.lessons ?? [] }
+
+    public func isComplete(_ key: String) -> Bool { state.progress[key]?.status.isComplete ?? false }
+
+    public var allComplete: Bool { !selectedLessons.isEmpty && selectedLessons.allSatisfy(isComplete) }
+
+    /// أول درس ما خلص، من المادة اللي فيها أكثر دروس باقية مقارنة بوقتها.
+    public func suggestedLesson() -> String? {
+        let remaining = selectedLessons.filter { !isComplete($0) }
+        guard !remaining.isEmpty else { return nil }
+        let bySubject = Dictionary(grouping: remaining, by: LessonKey.subjectId)
+        let best = bySubject.max { a, b in
+            let ha = max(0.5, (state.studyBySubject[a.key] ?? 0) / 3600)
+            let hb = max(0.5, (state.studyBySubject[b.key] ?? 0) / 3600)
+            let sa = Double(a.value.count) / ha, sb = Double(b.value.count) / hb
+            return sa == sb ? a.key > b.key : sa < sb
+        }
+        guard let subjectId = best?.key else { return remaining.first }
+        let order = catalog.allLessons.map(\.key)
+        return order.first { LessonKey.subjectId($0) == subjectId && remaining.contains($0) }
+    }
+
+    public func suggestedLesson(in subjectId: String) -> String? {
+        let order = catalog.allLessons.map(\.key)
+        return order.first { LessonKey.subjectId($0) == subjectId && selectedLessons.contains($0) && !isComplete($0) }
+    }
+
+    // MARK: - البريك والأكل
+
+    public var breakThreshold: TimeInterval { settings.studyMinutes * 60 }
+    public var breakRemaining: TimeInterval { max(0, breakThreshold - state.studySecondsSinceBreak) }
+    public var isIdleForBreak: Bool {
+        guard let last = state.lastActivityAt else { return true }
+        return now.timeIntervalSince(last) > settings.breakIdleMinutes * 60
+    }
+    public var awayRemaining: TimeInterval? { state.awayEndsAt.map { max(0, $0.timeIntervalSince(now)) } }
+    public var nextBreakIsLong: Bool { (state.breaksToday + 1) % max(1, settings.longBreakEvery) == 0 }
+
+    private func startBreak() {
+        commitIfActive()
+        state.breaksToday += 1
+        let long = state.breaksToday % max(1, settings.longBreakEvery) == 0
+        state.phase = long ? .longBreak : .shortBreak
+        let minutes = long ? settings.longBreakMinutes : settings.shortBreakMinutes
+        beginAway(kind: long ? .longBreak : .shortBreak, minutes: minutes)
+        state.breakDue = false
+        save()
+    }
+
+    private func beginAway(kind: EventKind, minutes: Double) {
+        state.awayStartedAt = now
+        state.awayEndsAt = now.addingTimeInterval(minutes * 60)
+        state.lastMinuteWarned = false
+        state.events.append(EventRecord(kind: kind, start: now, end: nil))
+    }
+
+    private func closeOpenAwayEvent() {
+        if let i = state.events.lastIndex(where: { [.shortBreak, .longBreak, .meal, .paused].contains($0.kind) && $0.end == nil }) {
+            state.events[i].end = now
+        }
+    }
+
+    private func returnFromAway() {
+        let wasBreak = state.phase == .shortBreak || state.phase == .longBreak
+        closeOpenAwayEvent()
+        state.awayStartedAt = nil
+        state.awayEndsAt = nil
+        state.phase = .studying
+        state.lastActivityAt = now
+        state.pendingStatsSeconds = 0
+        if wasBreak {
+            state.studySecondsSinceBreak = 0
+            startHourGoal()
+        }
+        save()
+    }
+
+    public func markLastMinuteWarned() { state.lastMinuteWarned = true }
+
+    public func mealAvailability() -> MealAvailability {
+        let used = state.mealsToday.count
+        if used >= settings.mealsPerDay { return .noneLeftToday }
+        if let last = state.mealsToday.last {
+            let ready = last.addingTimeInterval(settings.mealMinGapHours * 3600)
+            if now < ready { return .waitUntil(ready) }
+        }
+        guard state.phase == .studying else { return .notNow }
+        return .available(remaining: settings.mealsPerDay - used)
+    }
+
+    public func startMeal() throws {
+        guard case .available = mealAvailability() else { throw EngineError.notAllowedNow }
+        commitIfActive()
+        state.mealsToday.append(now)
+        state.phase = .meal
+        beginAway(kind: .meal, minutes: settings.mealMinutes)
+        save()
+    }
+
+    /// «رجعني للمذاكرة» و«خلّصت أكلي».
+    public func endAwayEarly() throws {
+        guard [.shortBreak, .longBreak, .meal].contains(state.phase) else { throw EngineError.notAllowedNow }
+        returnFromAway()
+    }
+
+    private func commitIfActive() {
+        if let last = state.lastActivityAt, now.timeIntervalSince(last) <= settings.statsIdleMinutes * 60 {
+            commitPendingStats()
+        }
+        state.pendingStatsSeconds = 0
+    }
+
+    // MARK: - الاختبارات
+
+    public func questions(for lessonKey: String) -> [Question] {
+        if let q = questionCache[lessonKey] { return q }
+        let q = questionProvider(lessonKey)
+        questionCache[lessonKey] = q
+        return q
+    }
+
+    public func question(forKey key: String) -> Question? {
+        let (lk, qid) = LessonKey.split(questionKey: key)
+        return questions(for: lk).first { $0.id == qid }
+    }
+
+    private var excludedKeys: Set<String> { Set(state.reports.filter(\.excluded).map(\.questionKey)) }
+
+    private func makePaper(keys: [String], lessonKey: String?, isReview: Bool, shuffle: Bool) -> TestPaper {
+        var items: [PaperQuestion] = keys.compactMap { key in
+            guard var q = question(forKey: key) else { return nil }
+            if q.fixedOrder != true, let ch = q.choices { q.choices = ch.shuffled() }
+            return PaperQuestion(key: key, lessonKey: LessonKey.split(questionKey: key).lesson, question: q)
+        }
+        if shuffle { items.shuffle() }
+        let id = UUID().uuidString
+        state.activeTest = ActiveTest(attemptId: id, lessonKey: lessonKey, isReview: isReview,
+                                      questionKeys: items.map(\.key), startedAt: now)
+        state.phase = .testing
+        state.events.append(EventRecord(kind: .test, start: now, end: nil))
+        state.lastActivityAt = now
+        return TestPaper(attemptId: id, lessonKey: lessonKey, isReview: isReview, questions: items)
+    }
+
+    public func beginTest(lessonKey: String) throws -> TestPaper {
+        guard state.phase == .studying else { throw EngineError.notAllowedNow }
+        guard let ref = catalog.lesson(key: lessonKey), ref.subject.hasTests else { throw EngineError.unknownLesson }
+        let excluded = excludedKeys
+        let keys = questions(for: lessonKey).map { LessonKey.question(lessonKey, $0.id) }.filter { !excluded.contains($0) }
+        guard !keys.isEmpty else { throw EngineError.unknownLesson }
+        commitIfActive()
+        return makePaper(keys: keys, lessonKey: lessonKey, isReview: false, shuffle: true)
+    }
+
+    public var dueMistakes: [Mistake] {
+        state.mistakes.values.filter { $0.nextReview <= now }.sorted { $0.nextReview < $1.nextReview }
+    }
+
+    public func beginReview(all: Bool) throws -> TestPaper {
+        guard state.phase == .studying else { throw EngineError.notAllowedNow }
+        let excluded = excludedKeys
+        let list = all ? state.mistakes.values.sorted { $0.nextReview < $1.nextReview } : Array(dueMistakes.prefix(settings.reviewTestSize))
+        let keys = list.map(\.questionKey).filter { !excluded.contains($0) }
+        guard !keys.isEmpty else { throw EngineError.notAllowedNow }
+        commitIfActive()
+        return makePaper(keys: keys, lessonKey: nil, isReview: true, shuffle: true)
+    }
+
+    private func answerEntry(_ key: String) -> AnswerEntry? {
+        let (lk, qid) = LessonKey.split(questionKey: key)
+        return answers[lk]?[qid]
+    }
+
+    public func submitTest(answers given: [String: AnswerValue]) throws -> TestResult {
+        guard state.phase == .testing, let active = state.activeTest else { throw EngineError.notAllowedNow }
+        var wrong: [WrongItem] = []
+        var correctCount = 0
+        var cleared = 0
+        for key in active.questionKeys {
+            guard let entry = answerEntry(key), let q = question(forKey: key) else { continue }
+            let mine = given[key]
+            if mine == entry.answer {
+                correctCount += 1
+                cleared += recordCorrect(key) ? 1 : 0
+            } else {
+                wrong.append(WrongItem(key: key, question: q, yourAnswer: mine, correct: entry.answer, explanation: entry.explanation))
+                recordWrong(key, answer: mine)
+            }
+        }
+        let total = active.questionKeys.count
+        let score = total == 0 ? 0 : Double(correctCount) / Double(total) * 100
+        var passed = false
+        var wasPassed = false
+        var best: Double?
+        if let lk = active.lessonKey, !active.isReview {
+            var p = state.progress[lk] ?? LessonProgress()
+            wasPassed = p.status == .passed
+            p.attempts += 1
+            passed = score > settings.passAbovePercent
+            p.bestScore = max(p.bestScore ?? 0, score)
+            if passed {
+                if !p.status.isComplete { markCompletion() }
+                p.status = .passed
+                p.source = .test
+                p.statusBeforeExempt = nil
+            } else {
+                p.failedAttempts += 1
+            }
+            best = p.bestScore
+            state.progress[lk] = p
+        }
+        state.attempts.append(TestAttempt(id: active.attemptId, lessonKey: active.lessonKey, isReview: active.isReview,
+                                          startedAt: active.startedAt, duration: now.timeIntervalSince(active.startedAt),
+                                          score: score, wrongQuestionKeys: wrong.map(\.key), submitted: true))
+        endTestPhase()
+        var finished = false
+        var breakStarted = false
+        if allComplete {
+            finish(.allLessonsDone)
+            finished = true
+        } else if state.breakDue || state.studySecondsSinceBreak >= breakThreshold {
+            startBreak()
+            breakStarted = true
+        }
+        save()
+        return TestResult(lessonKey: active.lessonKey, isReview: active.isReview, score: score, correctCount: correctCount,
+                          total: total, passed: passed, wasAlreadyPassed: wasPassed, bestScore: best, wrong: wrong,
+                          finishedPeriod: finished, breakStarted: breakStarted, reviewCleared: cleared,
+                          reviewRemaining: state.mistakes.count)
+    }
+
+    /// «رجوع للدرس» من نص الاختبار: المحاولة ما تنحسب.
+    public func abandonTest() {
+        guard state.phase == .testing, let active = state.activeTest else { return }
+        state.attempts.append(TestAttempt(id: active.attemptId, lessonKey: active.lessonKey, isReview: active.isReview,
+                                          startedAt: active.startedAt, duration: now.timeIntervalSince(active.startedAt),
+                                          score: nil, wrongQuestionKeys: [], submitted: false))
+        endTestPhase()
+        if state.breakDue || state.studySecondsSinceBreak >= breakThreshold { startBreak() }
+        save()
+    }
+
+    private func endTestPhase() {
+        commitIfActive()
+        state.activeTest = nil
+        if let i = state.events.lastIndex(where: { $0.kind == .test && $0.end == nil }) { state.events[i].end = now }
+        state.phase = .studying
+        state.lastActivityAt = now
+    }
+
+    private func markCompletion() {
+        state.completionsByDay[state.dayKey, default: 0] += 1
+        state.achievementsByHour[String(DayMath.hour(now, timeZone: timeZone)), default: 0] += 1
+    }
+
+    private func recordWrong(_ key: String, answer: AnswerValue?) {
+        let lk = LessonKey.split(questionKey: key).lesson
+        var m = state.mistakes[key] ?? Mistake(questionKey: key, lessonKey: lk, lastAnswer: nil, wrongCount: 0,
+                                                correctStreak: 0, nextReview: now, lastWrong: now)
+        m.wrongCount += 1
+        m.correctStreak = 0
+        m.lastAnswer = answer
+        m.lastWrong = now
+        m.nextReview = now.addingTimeInterval((settings.reviewIntervalsDays.first ?? 1) * 86400)
+        state.mistakes[key] = m
+    }
+
+    /// يرجع true لو السؤال طلع من «أخطائي».
+    private func recordCorrect(_ key: String) -> Bool {
+        guard var m = state.mistakes[key], m.nextReview <= now else { return false }
+        m.correctStreak += 1
+        if m.correctStreak >= settings.reviewCorrectToClear {
+            state.mistakes[key] = nil
+            return true
+        }
+        let iv = settings.reviewIntervalsDays
+        let days = iv.isEmpty ? 1 : iv[min(m.correctStreak, iv.count - 1)]
+        m.nextReview = now.addingTimeInterval(days * 86400)
+        state.mistakes[key] = m
+        return false
+    }
+
+    public func correctAnswer(forKey key: String) -> AnswerEntry? {
+        // متاح بس للأسئلة اللي غلط فيها الطالب (انعرضت له الإجابة بعد المحاولة).
+        guard state.mistakes[key] != nil || state.attempts.contains(where: { $0.wrongQuestionKeys.contains(key) }) else { return nil }
+        return answerEntry(key)
+    }
+
+    // MARK: - المواد بدون اختبارات
+
+    public func markLessonDone(lessonKey: String) throws {
+        guard state.phase == .studying else { throw EngineError.notAllowedNow }
+        guard let ref = catalog.lesson(key: lessonKey), !ref.subject.hasTests else { throw EngineError.unknownLesson }
+        let remaining = pagesRemaining(lessonKey: lessonKey)
+        guard remaining == 0 else { throw EngineError.pagesIncomplete(remaining: remaining) }
+        var p = state.progress[lessonKey] ?? LessonProgress()
+        if !p.status.isComplete { markCompletion() }
+        p.status = .done
+        p.source = .pages
+        state.progress[lessonKey] = p
+        if allComplete { finish(.allLessonsDone) }
+        save()
+    }
+
+    // MARK: - الإبلاغ عن سؤال
+
+    public func reportQuestion(key: String, reason: ReportReason, note: String) {
+        state.reports.append(QuestionReport(id: UUID().uuidString, questionKey: key, reason: reason, note: note, date: now, excluded: false))
+        save()
+    }
+
+    // MARK: - الشخص الثاني
+
+    public var pinLockedUntil: Date? {
+        guard let u = state.security.lockedUntil, u > now else { return nil }
+        return u
+    }
+
+    public var pinAttemptsRemaining: Int { settings.lockoutAttempts - state.security.failedCount }
+
+    public func authorize(pin: String) -> AuthResult {
+        if let until = pinLockedUntil { return .locked(until: until) }
+        guard let saltHex = state.security.pinSalt, let hashHex = state.security.pinHash else { return .wrong(remaining: 0) }
+        let salt = hexBytes(saltHex)
+        let computed = Hash.pbkdf2(password: Array(pin.utf8), salt: salt, iterations: 5_000)
+        if Hash.constantTimeEqual(computed, hexBytes(hashHex)) {
+            state.security.failedCount = 0
+            state.security.lockoutLevel = 0
+            state.security.lockedUntil = nil
+            save()
+            return .ok(token: newSession(viaCode: false), viaCode: false)
+        }
+        state.security.failedCount += 1
+        if state.security.failedCount >= settings.lockoutAttempts {
+            state.security.lockoutLevel += 1
+            let mins = settings.lockoutMinutes
+            let m = mins.isEmpty ? 15 : mins[min(state.security.lockoutLevel - 1, mins.count - 1)]
+            let until = now.addingTimeInterval(m * 60)
+            state.security.lockedUntil = until
+            state.security.failedCount = 0
+            save()
+            return .locked(until: until)
+        }
+        save()
+        return .wrong(remaining: pinAttemptsRemaining)
+    }
+
+    /// كود الطوارئ: يشتغل حتى وقت إقفال الرقم، ومرة وحدة بس.
+    public func authorize(emergencyCode code: String) -> AuthResult {
+        guard let s = state.security.totpSecret, let key = Base32.decode(s),
+              let c = TOTP.match(code: code, secret: key, at: now), c > state.security.lastUsedTotpCounter else {
+            return .invalidCode
+        }
+        state.security.lastUsedTotpCounter = c
+        save()
+        return .ok(token: newSession(viaCode: true), viaCode: true)
+    }
+
+    private func newSession(viaCode: Bool) -> String {
+        let t = UUID().uuidString
+        sessions[t] = (now.addingTimeInterval(settings.guardianSessionSeconds), viaCode)
+        return t
+    }
+
+    private func check(_ token: String) throws -> Bool {
+        guard let s = sessions[token], s.expires > now else { throw EngineError.unauthorized }
+        return s.viaCode
+    }
+
+    public func isSessionValid(_ token: String) -> Bool { (try? check(token)) != nil }
+
+    private func logGuardian(_ kind: GuardianActionKind, viaCode: Bool, detail: String? = nil) {
+        state.guardianActions.append(GuardianAction(kind: kind, date: now, viaCode: viaCode, detail: detail))
+    }
+
+    public func pause(token: String, minutes: Double) throws {
+        let via = try check(token)
+        guard ![.setup, .scheduled, .finished].contains(state.phase), minutes > 0 else { throw EngineError.notAllowedNow }
+        if state.phase == .testing { abandonTestSilently() }
+        if state.phase == .shortBreak || state.phase == .longBreak { state.studySecondsSinceBreak = 0 }
+        if state.phase.isAway { closeOpenAwayEvent() }
+        commitIfActive()
+        state.phase = .paused
+        beginAway(kind: .paused, minutes: minutes)
+        logGuardian(.pause, viaCode: via, detail: "\(Int(minutes))")
+        save()
+    }
+
+    private func abandonTestSilently() {
+        guard let active = state.activeTest else { return }
+        state.attempts.append(TestAttempt(id: active.attemptId, lessonKey: active.lessonKey, isReview: active.isReview,
+                                          startedAt: active.startedAt, duration: now.timeIntervalSince(active.startedAt),
+                                          score: nil, wrongQuestionKeys: [], submitted: false))
+        endTestPhase()
+    }
+
+    public func resume(token: String) throws {
+        let via = try check(token)
+        guard state.phase == .paused else { throw EngineError.notAllowedNow }
+        logGuardian(.resume, viaCode: via)
+        returnFromAway()
+    }
+
+    public func endPeriod(token: String) throws {
+        let via = try check(token)
+        guard state.phase != .finished, state.period != nil else { throw EngineError.notAllowedNow }
+        logGuardian(.endPeriod, viaCode: via)
+        finish(.guardianEnded)
+    }
+
+    /// إعفاء دروس أو إرجاعها. القيمة true = مُعفى.
+    public func setExempt(token: String, changes: [String: Bool]) throws {
+        let via = try check(token)
+        for (key, exempt) in changes {
+            var p = state.progress[key] ?? LessonProgress()
+            if exempt, p.status != .exempt {
+                p.statusBeforeExempt = p.status
+                p.status = .exempt
+                p.source = .guardian
+            } else if !exempt, p.status == .exempt {
+                p.status = p.statusBeforeExempt ?? .notStarted
+                p.statusBeforeExempt = nil
+                p.source = p.status == .notStarted ? nil : p.source
+            }
+            state.progress[key] = p
+        }
+        logGuardian(.exempt, viaCode: via, detail: changes.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","))
+        if state.phase != .finished, state.phase != .setup, allComplete { finish(.allLessonsDone) }
+        save()
+    }
+
+    /// تغيير الرقم يحتاج الرقم القديم (ما يشتغل بكود الطوارئ).
+    public func changePin(token: String, newPin: String) throws {
+        let via = try check(token)
+        guard !via else { throw EngineError.unauthorized }
+        try storePin(newPin)
+        logGuardian(.changePin, viaCode: false)
+        save()
+    }
+
+    public func setQuestionExcluded(token: String, reportId: String, excluded: Bool) throws {
+        _ = try check(token)
+        if let i = state.reports.firstIndex(where: { $0.id == reportId }) { state.reports[i].excluded = excluded }
+        save()
+    }
+
+    // MARK: - النهاية
+
+    private func finish(_ reason: FinishReason) {
+        if state.phase == .testing { abandonTestSilently() }
+        if state.phase.isAway { closeOpenAwayEvent() }
+        commitIfActive()
+        state.phase = .finished
+        state.finishReason = reason
+        state.finishedAt = now
+        state.awayEndsAt = nil
+        state.awayStartedAt = nil
+        save()
+    }
+
+    public func summary() -> PeriodSummary? {
+        guard let p = state.period, let reason = state.finishReason else { return nil }
+        let scores = p.lessons.compactMap { state.progress[$0]?.bestScore }
+        return PeriodSummary(start: p.start, end: state.finishedAt ?? now, reason: reason,
+                             studySeconds: state.studyByDay.values.reduce(0, +),
+                             lessonsCompleted: p.lessons.filter(isComplete).count, lessonsTotal: p.lessons.count,
+                             averageScore: scores.isEmpty ? nil : scores.reduce(0, +) / Double(scores.count),
+                             longestDaySeconds: state.studyByDay.values.max() ?? 0)
+    }
+
+    /// «فترة جديدة»: الإحصائيات القديمة تنحفظ في الأرشيف.
+    public func newPeriod() throws {
+        guard state.phase == .finished else { throw EngineError.notAllowedNow }
+        var archive = state.archive
+        if let s = summary() { archive.append(s) }
+        let wall = state.lastKnownWallClock
+        state = CoreState()
+        state.archive = archive
+        state.lastKnownWallClock = wall
+        sessions = [:]
+        save()
+    }
+
+    // MARK: - نسخة الواجهة (التطبيق وقت ما يكون الحارس شغال)
+
+    /// التطبيق يحتفظ بنسخة للقراءة بس: ياخذ الحالة من الحارس كل ثانية ويحسب منها
+    /// القيم المشتقة (العدادات والدرس المقترح والإحصائيات) بنفس الكود. ما يحفظ شي.
+    public func adopt(_ newState: CoreState, now newNow: Date) {
+        state = newState
+        now = newNow
+        questionCache = [:]
+    }
+
+    // MARK: - أدوات نسخة التطوير (ما تنبني في نسخة الإصدار)
+
+    #if DEBUG
+    /// يزود عداد البريك مباشرة (الساعة المزيفة لحالها توقف العداد بسبب عدم النشاط).
+    public func devAddStudySeconds(_ s: TimeInterval) {
+        state.studySecondsSinceBreak += s
+        state.lastActivityAt = now
+        advance(delta: 0)
+    }
+
+    public func devCurrentEmergencyCode() -> String? {
+        guard let s = state.security.totpSecret, let key = Base32.decode(s) else { return nil }
+        return TOTP.code(secret: key, counter: TOTP.counter(at: now))
+    }
+    #endif
+
+    private func hexBytes(_ s: String) -> [UInt8] {
+        var out: [UInt8] = []
+        var i = s.startIndex
+        while i < s.endIndex, let j = s.index(i, offsetBy: 2, limitedBy: s.endIndex) {
+            if let b = UInt8(s[i..<j], radix: 16) { out.append(b) }
+            i = j
+        }
+        return out
+    }
+}

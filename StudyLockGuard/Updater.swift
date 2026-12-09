@@ -4,7 +4,7 @@ import Darwin
 
 // التحديث التلقائي: الحارس (root) هو اللي يحدّث، لأن التطبيق في /Applications ملك root والطالب ما يقدر يعدله.
 //
-// كل ٦ ساعات (وبعد ٣ دقائق من التشغيل، ولما التطبيق يطلب):
+// كل ساعة (وبعد ٣ دقائق من التشغيل، ولما التطبيق يطلب):
 // ١) يقرا إصدار «latest» من مستودع GitHub الخاص برمز محفوظ عنده (update.json، root، 600).
 // ٢) يقرا StudyLock-version.json، ولو رقم البناء أكبر من المثبت ينزّل StudyLock-update.zip ويتأكد من SHA-256.
 // ٣) يفك الملف ويفحصه: رقم البناء، معرّف التطبيق، الحارس الجديد يشتغل، المحتوى والإجابات تنقرا.
@@ -37,7 +37,7 @@ final class Updater: NSObject, URLSessionTaskDelegate {
     static let releaseTag = "latest"
     static let manifestName = "StudyLock-version.json"
     static let zipName = "StudyLock-update.zip"
-    static let checkInterval: TimeInterval = 6 * 3600
+    static let checkInterval: TimeInterval = 3600
     static let retryInterval: TimeInterval = 30 * 60
 
     let config: GuardConfig

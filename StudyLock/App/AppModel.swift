@@ -110,6 +110,14 @@ final class AppModel {
             if core.state.phase == .testing { core.abandonTest() }
             sync()
             if let first = selectedSubjects.first { tab = .subject(first.id) }
+            // بعد التحديث التلقائي (أو أي إعادة تشغيل): يرجع لنفس الدرس، والـPDF يفتح على آخر صفحة.
+            if let k = core.state.currentLesson, core.state.period?.lessons.contains(k) == true {
+                let sid = LessonKey.subjectId(k)
+                if selectedSubjects.contains(where: { $0.id == sid }) {
+                    lessonBySubject[sid] = k
+                    tab = .subject(sid)
+                }
+            }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }

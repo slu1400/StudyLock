@@ -47,7 +47,7 @@ else
     sudo install -o root -g wheel -m 600 "$TMP" "$SUP/update.json"
     rm -f "$TMP"
     unset GH_TOKEN
-    echo "انحفظ. الحارس يتحقق من التحديثات كل ٦ ساعات."
+    echo "انحفظ. الحارس يتحقق من التحديثات كل ساعة."
   fi
 fi
 

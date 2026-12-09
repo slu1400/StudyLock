@@ -1,0 +1,36 @@
+name: Design snapshots
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+
+jobs:
+  snapshots:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app || true
+      - name: Build dev app
+        run: |
+          python3 Tools/ContentBuilder.py
+          mkdir -p Build
+          if ! xcodebuild -project StudyLock.xcodeproj -scheme StudyLock -configuration Debug \
+            -destination 'generic/platform=macOS' -derivedDataPath Build/DerivedData CODE_SIGN_IDENTITY=- build > Build/xcodebuild.log 2>&1; then
+            grep -E "error:" Build/xcodebuild.log | sort -u | head -100
+            exit 1
+          fi
+      - name: Take snapshots
+        run: |
+          system_profiler SPDisplaysDataType | grep -i resolution || true
+          mkdir -p "$RUNNER_TEMP/shots"
+          STUDYLOCK_SNAPSHOT_DIR="$RUNNER_TEMP/shots" timeout 400 Build/DerivedData/Build/Products/Debug/StudyLock.app/Contents/MacOS/StudyLock || true
+          ls -la "$RUNNER_TEMP/shots"
+          cd "$RUNNER_TEMP" && zip -qr snapshots-${GITHUB_SHA::7}.zip shots
+      - name: Publish snapshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view snapshots >/dev/null 2>&1 || gh release create snapshots --prerelease --title "Design snapshots" --notes "صور الشاشات من نسخة التطوير (للمراجعة)."
+          gh release upload snapshots "$RUNNER_TEMP/snapshots-${GITHUB_SHA::7}.zip" --clobber

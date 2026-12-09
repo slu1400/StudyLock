@@ -55,3 +55,138 @@ struct DevPanel: View {
     }
 }
 #endif
+
+#if DEV_ESCAPE
+import AppKit
+
+/// نسخة التطوير بس: يلف على الشاشات ويصوّرها (STUDYLOCK_SNAPSHOT_DIR=مجلد). يستخدمه CI عشان نراجع التصميم.
+@MainActor
+enum SnapshotRunner {
+    static var directory: URL? {
+        ProcessInfo.processInfo.environment["STUDYLOCK_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    static func resetStateIfNeeded() {
+        guard directory != nil else { return }
+        try? FileManager.default.removeItem(at: DevPaths.stateDir)
+    }
+
+    static func run(model: AppModel) {
+        guard let dir = directory else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        Task { @MainActor in
+            await go(model: model, dir: dir)
+            model.kioskBypassed = true
+            NSApp.terminate(nil)
+        }
+    }
+
+    private static func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+
+    private static func shot(_ name: String, _ model: AppModel, dir: URL, settle: Double = 2.6) async {
+        model.userActivity()
+        await wait(settle)
+        let full = dir.appendingPathComponent("\(name).png")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-m", full.path]
+        try? p.run()
+        p.waitUntilExit()
+        for (i, w) in NSApp.windows.enumerated() where w.isVisible && w.frame.width > 100 {
+            guard let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            if let data = rep.representation(using: .png, properties: [:]) {
+                try? data.write(to: dir.appendingPathComponent("\(name)~w\(i).png"))
+            }
+        }
+        print("snapshot: \(name)")
+    }
+
+    private static func go(model: AppModel, dir: URL) async {
+        await wait(2)
+        let all = model.catalog?.allLessons.map(\.key) ?? []
+        model.setupSelected = Set(all)
+        for step in 0..<5 {
+            model.setupStep = step
+            await shot("01-setup-\(step)", model, dir: dir)
+        }
+        guard let core = model.core else { return }
+        try? core.setPin("135790")
+        _ = try? core.createEmergencySecret()
+        if let c = core.devCurrentEmergencyCode() { _ = core.confirmEmergencyCode(c) }
+        let cfg = PeriodConfig(start: core.now, deadline: core.now.addingTimeInterval(15 * 86400),
+                               timeZoneId: TimeZone.current.identifier, lessons: all)
+        try? model.perform { try $0.startPeriod(cfg) }
+        if let first = model.selectedSubjects.first { model.tab = .subject(first.id) }
+        await shot("02-study", model, dir: dir, settle: 4)
+        model.mode = .web
+        await shot("03-study-web", model, dir: dir)
+        model.mode = .pdf
+        if let noTests = model.selectedSubjects.first(where: { !$0.hasTests }) {
+            model.select(tab: .subject(noTests.id))
+            await shot("04-subject-no-tests", model, dir: dir)
+        }
+        model.select(tab: .progress)
+        await shot("05-progress", model, dir: dir)
+        model.select(tab: .mistakes)
+        await shot("06-mistakes", model, dir: dir)
+        if let s = model.selectedSubjects.first(where: \.hasTests), let k = model.currentLessonKey(subject: s) {
+            model.select(tab: .subject(s.id))
+            model.beginTest(lessonKey: k)
+            await shot("07-test", model, dir: dir)
+            if var t = model.test {
+                for (i, q) in t.paper.questions.enumerated() where i % 2 == 0 {
+                    if let c = q.question.choices?.first { t.answers[q.key] = .choice(c.id) } else { t.answers[q.key] = .bool(true) }
+                }
+                model.test = t
+            }
+            model.submitTest()
+            await shot("08-result", model, dir: dir)
+            model.result = nil
+        }
+        model.showGuardian = true
+        model.onWindowModeChange?()
+        await shot("09-guardian-pin", model, dir: dir)
+        _ = model.authorize(pin: "135790")
+        await shot("10-guardian-menu", model, dir: dir)
+        model.closeGuardian()
+        model.devAddStudy(50 * 60)
+        model.tick()
+        await shot("11-break-opening", model, dir: dir, settle: 0.8)
+        await shot("12-break-capsule", model, dir: dir, settle: 2.5)
+        model.endAwayEarly()
+        await shot("13-relock", model, dir: dir, settle: 0.6)
+        await wait(2)
+        model.startMeal()
+        await shot("14-meal", model, dir: dir, settle: 3)
+        model.endAwayEarly()
+        await wait(2.5)
+        model.lastInputAt = .distantPast
+        await wait(1.5)
+        await shotNoActivity("15-night", model, dir: dir)
+        model.lastInputAt = Date()
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        if let first = model.selectedSubjects.first { model.select(tab: .subject(first.id)) }
+        await shot("16-dark-study", model, dir: dir)
+        model.select(tab: .progress)
+        await shot("17-dark-progress", model, dir: dir)
+        NSApp.appearance = NSAppearance(named: .aqua)
+        if case .ok(let token, _) = core.authorize(pin: "135790") {
+            try? model.perform { try $0.endPeriod(token: token) }
+        }
+        await shot("18-finished", model, dir: dir, settle: 3)
+    }
+
+    private static func shotNoActivity(_ name: String, _ model: AppModel, dir: URL) async {
+        let saved = model.lastInputAt
+        let full = dir.appendingPathComponent("\(name).png")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-m", full.path]
+        try? p.run()
+        p.waitUntilExit()
+        model.lastInputAt = saved
+        print("snapshot: \(name)")
+    }
+}
+#endif

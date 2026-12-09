@@ -4,8 +4,14 @@ import CoreImage.CIFilterBuiltins
 /// الإعداد بخمس خطوات: ثلاث للطالب، واثنتين للشخص الثاني.
 struct SetupView: View {
     @Environment(AppModel.self) private var model
-    @State private var step = 0
-    @State private var selected: Set<String> = []
+    private var step: Int {
+        get { model.setupStep }
+        nonmutating set { model.setupStep = newValue }
+    }
+    private var selected: Set<String> {
+        get { model.setupSelected }
+        nonmutating set { model.setupSelected = newValue }
+    }
     @State private var deadline = Calendar.current.date(byAdding: .day, value: 14, to: Date())!
     @State private var startNow = true
     @State private var startDate = Date().addingTimeInterval(3600)

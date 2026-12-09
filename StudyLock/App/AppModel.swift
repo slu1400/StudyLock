@@ -64,6 +64,10 @@ final class AppModel {
     var lastInputAt = Date()
     var reportingQuestion: String?
 
+    // الإعداد
+    var setupStep = 0
+    var setupSelected: Set<String> = []
+
     /// يتغير لما الشكل المطلوب للنوافذ يتغير (KioskController يراقبه).
     var onWindowModeChange: (() -> Void)?
 

@@ -19,12 +19,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MojFont.registerBundledFonts()
+        #if DEV_ESCAPE
+        SnapshotRunner.resetStateIfNeeded()
+        #endif
         model = AppModel()
         kiosk = KioskController(model: model)
         model.onWindowModeChange = { [weak self] in self?.kiosk.apply() }
         kiosk.apply()
         installMonitors()
         SystemStatus.shared.start()
+        #if DEV_ESCAPE
+        SnapshotRunner.run(model: model)
+        #endif
     }
 
     private func installMonitors() {

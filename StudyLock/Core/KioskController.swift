@@ -180,7 +180,7 @@ final class KioskController {
     private func enterNormal() {
         clearLock()
         hideCapsule()
-        styleNormal(size: NSSize(width: 1320, height: 860))
+        styleNormal(size: NSSize(width: 1440, height: 900))
         mainWindow.sharingType = .readOnly
         mainWindow.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

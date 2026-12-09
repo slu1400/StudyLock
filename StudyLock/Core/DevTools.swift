@@ -122,6 +122,9 @@ enum SnapshotRunner {
         let cfg = PeriodConfig(start: core.now, deadline: core.now.addingTimeInterval(15 * 86400),
                                timeZoneId: TimeZone.current.identifier, lessons: all)
         try? model.perform { try $0.startPeriod(cfg) }
+        try? model.perform { try $0.setDailyGoal(DailyGoal(kind: .lessons, target: 3)) }
+        model.tab = .today
+        await shot("02a-today", model, dir: dir, settle: 3)
         if let first = model.selectedSubjects.first { model.tab = .subject(first.id) }
         await shot("02-study", model, dir: dir, settle: 4)
         model.mode = .web
@@ -135,6 +138,25 @@ enum SnapshotRunner {
             model.select(tab: .subject(s.id))
             await shot("04-subject-\(s.id)", model, dir: dir)
         }
+        if let s = model.selectedSubjects.first(where: { !FormulaSheets.sections(for: $0.id).isEmpty }) {
+            model.select(tab: .subject(s.id))
+            model.formulasOpen = true
+            await shot("04-formulas", model, dir: dir)
+            model.formulasOpen = false
+        }
+        if let s = model.selectedSubjects.first(where: \.hasTests), let k = model.currentLessonKey(subject: s) {
+            if let q = model.core?.questions(for: k).first { model.toggleFavorite(LessonKey.question(k, q.id)) }
+            model.toggleFavorite(FavoriteKey.page(k, 0))
+        }
+        model.searchQuery = "الخلية"
+        model.searchOpen = true
+        await shot("04-search", model, dir: dir)
+        model.searchOpen = false
+        if let s = model.selectedSubjects.first(where: { !$0.hasTests && $0.minLessonMinutes != nil }), let k = model.currentLessonKey(subject: s) {
+            model.lessonReportShown = k
+            await shot("04-lesson-report", model, dir: dir)
+            model.lessonReportShown = nil
+        }
         MojPrefs.shared.setFontSet(.b)
         await shot("04-font-b", model, dir: dir)
         MojPrefs.shared.setFontSet(.c)
@@ -145,8 +167,13 @@ enum SnapshotRunner {
         model.reading = false
         model.select(tab: .progress)
         await shot("05-progress", model, dir: dir)
+        model.progressSection = 1
+        await shot("05b-stats", model, dir: dir)
+        model.progressSection = 0
         model.select(tab: .mistakes)
         await shot("06-mistakes", model, dir: dir)
+        model.select(tab: .favorites)
+        await shot("06b-favorites", model, dir: dir)
         if let s = model.selectedSubjects.first(where: \.hasTests), let k = model.currentLessonKey(subject: s) {
             model.select(tab: .subject(s.id))
             model.beginTest(lessonKey: k)
@@ -161,6 +188,29 @@ enum SnapshotRunner {
             model.submitTest()
             await shot("08-result", model, dir: dir)
             model.result = nil
+            model.select(tab: .mistakes)
+            model.flashcardsOpen = true
+            await shot("08b-flashcards", model, dir: dir)
+            model.flashcardsOpen = false
+            model.select(tab: .progress)
+            model.progressSection = 1
+            await shot("08c-stats-after-test", model, dir: dir)
+            model.progressSection = 0
+            model.beginPractice(subjects: model.selectedSubjects.filter(\.hasTests).map(\.id), count: 10)
+            await shot("08d-practice", model, dir: dir)
+            if var t = model.test {
+                for (i, q) in t.paper.questions.enumerated() where i % 3 == 0 {
+                    if let c = q.question.choices?.first { t.answers[q.key] = .choice(c.id) } else { t.answers[q.key] = .bool(true) }
+                }
+                model.test = t
+            }
+            model.submitTest()
+            await shot("08e-practice-result", model, dir: dir)
+            model.result = nil
+            MojPrefs.shared.setTextSize(.larger)
+            model.select(tab: .today)
+            await shot("08f-text-larger", model, dir: dir)
+            MojPrefs.shared.setTextSize(.normal)
         }
         model.showGuardian = true
         model.onWindowModeChange?()

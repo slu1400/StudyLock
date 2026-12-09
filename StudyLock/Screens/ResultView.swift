@@ -11,7 +11,7 @@ struct ResultView: View {
         let tint = r.isReview ? MojTint.brand : SubjectStyle.tint(r.lessonKey.map(LessonKey.subjectId))
         return GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                ResultWater(fraction: r.isReview || r.passed ? 0.40 : 0.22, tint: tint)
+                ResultWater(fraction: r.isPractice == true ? 0.22 : (r.isReview || r.passed ? 0.40 : 0.22), tint: tint)
                 if r.passed && !r.isReview {
                     Droplets(tint: tint)
                         .frame(height: geo.size.height * 0.6)
@@ -19,7 +19,8 @@ struct ResultView: View {
                         .frame(maxHeight: .infinity, alignment: .bottom)
                 }
                 Group {
-                    if r.isReview { review(r, geo.size) }
+                    if r.isPractice == true { practice(r) }
+                    else if r.isReview { review(r, geo.size) }
                     else if r.passed { pass(r, geo.size) }
                     else { fail(r) }
                 }
@@ -112,6 +113,47 @@ struct ResultView: View {
         .padding(.top, size.height * 0.08)
     }
 
+    /// نتيجة الاختبار العشوائي: الدرجة والأسئلة الغلط، بدون نجاح أو رسوب.
+    private func practice(_ r: TestResult) -> some View {
+        HStack(alignment: .center, spacing: 28) {
+            VStack(spacing: 10) {
+                CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(96, .semibold)).foregroundStyle(Moj.ink)
+                Text(correctLine(r)).mojText(16, .regular, Moj.inkSecondary)
+                Text("اختبار عشوائي").mojDisplay(26, .bold).padding(.top, 8)
+                Text(savedLine(r).map { $0 + "، وما يأثر على تقدم الدروس" } ?? "ما غلطت في ولا سؤال")
+                    .mojText(14.5, .regular, Moj.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button("رجوع لليوم") { close(); model.select(tab: .today) }
+                        .buttonStyle(CardPillStyle(size: 15.5))
+                    Button("اختبار عشوائي ثاني") { close(); model.repeatPractice() }
+                        .buttonStyle(CTAStyle())
+                        .keyboardShortcut(.defaultAction)
+                }
+                .padding(.top, 10)
+            }
+            .frame(width: 320)
+            .reveal()
+            if !r.wrong.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("الأسئلة اللي غلطت فيها (\(AR.n(r.wrong.count)))").mojDisplay(20, .semibold)
+                        ForEach(Array(r.wrong.enumerated()), id: \.element.id) { i, w in
+                            WrongCard(item: w, number: nil).reveal(Motion.stagger(i, base: 0.3))
+                        }
+                    }
+                    .padding(20)
+                }
+                .scrollIndicators(.never)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .mojCard()
+                .reveal(0.2)
+            }
+        }
+        .padding(.horizontal, 40).padding(.top, 24).padding(.bottom, 30)
+    }
+
     private func fail(_ r: TestResult) -> some View {
         let pass = model.settings.passAbovePercent
         let need = min(r.total, Int(floor(Double(r.total) * pass / 100)) + 1)
@@ -192,8 +234,13 @@ struct WrongCard: View {
             if let e = item.explanation, !e.isEmpty {
                 Text(e).mojText(13.5, .regular, Moj.inkSecondary).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
+            HStack(spacing: 10) {
+                AskChatGPTButton {
+                    model.askChatGPT(questionKey: item.key, question: item.question, yours: item.yourAnswer,
+                                     correct: item.correct, explanation: item.explanation)
+                }
                 Spacer()
+                FavoriteStar(key: item.key, compact: true)
                 Button { model.reportingQuestion = item.key } label: {
                     Label("بلّغ عن السؤال", systemImage: "flag").mojText(13, .regular, Moj.muted).padding(.vertical, 4).contentShape(Rectangle())
                 }
@@ -308,5 +355,51 @@ struct ReportQuestionView: View {
 
     private func label(_ r: ReportReason) -> String {
         switch r { case .wrongAnswer: return "الإجابة غلط"; case .incomplete: return "السؤال ناقص"; case .unrelated: return "ما له علاقة بالدرس" }
+    }
+}
+
+/// نجمة المفضلة لسؤال أو صفحة.
+struct FavoriteStar: View {
+    @Environment(AppModel.self) private var model
+    let key: String
+    var compact = false
+
+    var body: some View {
+        let on = model.isFavorite(key)
+        Button { model.toggleFavorite(key) } label: {
+            Group {
+                if compact {
+                    Image(systemName: on ? "star.fill" : "star").font(.system(size: 14))
+                        .foregroundStyle(on ? Moj.warning.solid : Moj.muted)
+                        .frame(width: 32, height: 32)
+                } else {
+                    Label(on ? "في المفضلة" : "أضف للمفضلة", systemImage: on ? "star.fill" : "star")
+                        .mojText(13.5, .regular, on ? Moj.warning.text : Moj.inkSecondary)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(Capsule().fill(on ? Moj.warning.soft : Moj.surfaceSoft))
+                }
+            }
+            .contentShape(Rectangle())
+            .animation(Motion.spring, value: on)
+        }
+        .buttonStyle(PressScale(scale: 0.96))
+        .help(on ? "شيل من المفضلة" : "أضف للمفضلة")
+        .accessibilityLabel(on ? "شيل من المفضلة" : "أضف للمفضلة")
+    }
+}
+
+/// «اسأل ChatGPT عن هذا السؤال»: ينسخ السؤال وإجابتك والصحيحة ويفتح ChatGPT.
+struct AskChatGPTButton: View {
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label("اسأل ChatGPT عنه", systemImage: "bubble.left.and.text.bubble.right")
+                .mojText(13, .regular, Moj.tealText)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Capsule().fill(Moj.mint))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale(scale: 0.96))
+        .help("ينسخ السؤال وإجابتك والإجابة الصحيحة، ويفتح ChatGPT")
     }
 }

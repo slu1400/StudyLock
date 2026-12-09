@@ -36,6 +36,10 @@ public enum GuardRequest: Codable, Sendable {
     case updateStatus
     case checkForUpdates
     case setUpdateToken(token: String, githubToken: String)
+    /// المفضلة والهدف اليومي (ما تغيّر القفل).
+    case toggleFavorite(key: String)
+    case setDailyGoal(DailyGoal?)
+    case beginPractice(subjects: [String], count: Int)
 }
 
 public enum GuardPayload: Codable, Sendable {

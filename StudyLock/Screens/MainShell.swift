@@ -17,6 +17,12 @@ struct MainShell: View {
                     Toolbar(narrow: narrow)
                     Group {
                         switch model.tab {
+                        case .today:
+                            TodayView().padding(.horizontal, 24).padding(.bottom, 24)
+                                .transition(.opacity.combined(with: .offset(y: 10)))
+                        case .favorites:
+                            FavoritesView().padding(.horizontal, 24).padding(.bottom, 24)
+                                .transition(.opacity.combined(with: .offset(y: 10)))
                         case .subject(let id):
                             if let s = model.catalog?.subject(id: id) {
                                 SubjectView(subject: s, narrow: narrow)
@@ -74,6 +80,8 @@ struct AppSidebar: View {
             .padding(.top, 18).padding(.bottom, 18)
             .help("باقي \(AR.daysWord(model.daysLeft))")
 
+            navRow(icon: "sun.max", title: "اليوم", tab: .today, badge: nil)
+                .padding(.bottom, 8)
             if !compact {
                 Text("المواد").mojText(13, .medium, Moj.muted).padding(.horizontal, 10).padding(.bottom, 2)
             }
@@ -92,6 +100,7 @@ struct AppSidebar: View {
             navRow(icon: "chart.bar.xaxis", title: "تقدمي", tab: .progress, badge: nil)
             navRow(icon: "arrow.triangle.2.circlepath", title: "أخطائي", tab: .mistakes,
                    badge: model.state.mistakes.isEmpty ? nil : (model.state.mistakes.count, model.dueCount > 0))
+            navRow(icon: "star", title: "المفضلة", tab: .favorites, badge: nil)
 
             Spacer(minLength: 12)
 
@@ -220,6 +229,14 @@ struct AppearanceSettings: View {
                       selection: Binding(get: { prefs.fontSet }, set: { prefs.setFontSet($0) }))
             Text("السرعة والتسارع ١٢٣").font(MojFont.display(22, .semibold)).foregroundStyle(Moj.ink)
                 .padding(.top, 2)
+            Label("حجم الخط", systemImage: "textformat.size").mojText(13, .medium, Moj.muted).padding(.top, 6)
+            Segmented(options: [(MojPrefs.TextSize.normal, "عادي"), (.large, "كبير"), (.larger, "أكبر")],
+                      selection: Binding(get: { prefs.textSize }, set: { prefs.setTextSize($0) }))
+            Label("الأصوات الهادئة", systemImage: "speaker.wave.1").mojText(13, .medium, Moj.muted).padding(.top, 6)
+            Segmented(options: [(true, "شغالة"), (false, "مكتومة")],
+                      selection: Binding(get: { prefs.soundsOn }, set: { prefs.setSoundsOn($0) }))
+            Text("نهاية الجلسة، وقبل نهاية البريك بدقيقة، والرجوع للمذاكرة، والهدف اليومي").mojText(13, .regular, Moj.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -246,8 +263,18 @@ struct Toolbar: View {
                 IconButton(icon: "lock", label: "لوحة الشخص الثاني") {
                     model.showGuardian = true; model.onWindowModeChange?()
                 }
+                IconButton(icon: "magnifyingglass", label: "بحث في الدروس والأسئلة", on: model.searchOpen) {
+                    withAnimation(Motion.out(0.4)) { model.searchOpen.toggle() }
+                    model.markTransition()
+                }
+                .keyboardShortcut("f", modifiers: .command)
                 if isSubject {
                     Rectangle().fill(Moj.line).frame(width: 1, height: 24)
+                    if hasFormulas {
+                        IconButton(icon: "function", label: "ورقة القوانين", on: model.formulasOpen) {
+                            model.formulasOpen.toggle(); model.markTransition()
+                        }
+                    }
                     IconButton(icon: "plus.forwardslash.minus", label: "الحاسبة", on: model.calcOpen) {
                         model.calcOpen.toggle(); model.markTransition()
                     }
@@ -272,6 +299,10 @@ struct Toolbar: View {
     }
 
     private var isSubject: Bool { if case .subject = model.tab { return true }; return false }
+    private var hasFormulas: Bool {
+        if case .subject(let id) = model.tab { return !FormulaSheets.sections(for: id).isEmpty }
+        return false
+    }
 
     @ViewBuilder private var title: some View {
         switch model.tab {
@@ -304,6 +335,10 @@ struct Toolbar: View {
                 .id("title-" + (ref?.key ?? id))
                 .transition(.opacity.combined(with: .offset(y: 6)))
             }
+        case .today:
+            Text("اليوم").font(MojFont.display(24, .semibold))
+        case .favorites:
+            Text("المفضلة").font(MojFont.display(24, .semibold))
         case .progress:
             Text("تقدمي").font(MojFont.display(24, .semibold))
         case .mistakes:

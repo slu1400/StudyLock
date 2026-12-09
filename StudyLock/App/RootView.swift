@@ -11,7 +11,7 @@ struct RootView: View {
             content
             overlays
         }
-        .id(prefs.fontSet)
+        .id("\(prefs.fontSet.rawValue)-\(prefs.textSize.rawValue)")
         .animation(.easeInOut(duration: 0.3), value: prefs.appearance)
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.locale, Locale(identifier: "ar"))
@@ -59,6 +59,32 @@ struct RootView: View {
         if model.mealConfirm {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.mealConfirm = false }
             MealConfirmView().transition(.scale(scale: 0.96).combined(with: .opacity))
+        }
+        if model.searchOpen && model.state.phase.isLocked && model.test == nil {
+            Color.black.opacity(0.25).ignoresSafeArea().onTapGesture { model.searchOpen = false }
+            SearchPanel()
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 90)
+                .transition(.scale(scale: 0.97, anchor: .top).combined(with: .opacity))
+        }
+        if model.flashcardsOpen && model.state.phase.isLocked && model.test == nil {
+            Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.flashcardsOpen = false }
+            FlashcardsView().transition(.scale(scale: 0.96).combined(with: .opacity))
+        }
+        if let key = model.lessonReportShown, model.state.phase.isLocked {
+            Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.lessonReportShown = nil }
+            LessonReportCard(lessonKey: key).transition(.scale(scale: 0.96).combined(with: .opacity))
+        }
+        if let t = model.toast {
+            Label(t, systemImage: "checkmark.circle")
+                .mojText(15, .medium, Moj.tealDeep)
+                .padding(.horizontal, 20).frame(height: 48)
+                .background(Capsule().fill(Moj.mint))
+                .overlay(Capsule().strokeBorder(Moj.line, lineWidth: 1))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 84)
+                .allowsHitTesting(false)
+                .transition(.move(edge: .top).combined(with: .opacity))
         }
         if let key = model.reportingQuestion {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.reportingQuestion = nil }

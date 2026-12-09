@@ -148,14 +148,38 @@ final class MojPrefs {
 
     enum Appearance: String, CaseIterable { case light, dark, system }
     enum FontSet: String, CaseIterable { case a, b, c }
+    /// حجم خط النص: عادي، كبير، أكبر.
+    enum TextSize: String, CaseIterable {
+        case normal, large, larger
+        var scale: CGFloat { switch self { case .normal: return 1; case .large: return 1.12; case .larger: return 1.25 } }
+    }
 
     private(set) var appearance: Appearance
     private(set) var fontSet: FontSet
+    /// الأصوات الهادئة (نهاية الجلسة، قبل نهاية البريك، الرجوع، الهدف اليومي).
+    private(set) var soundsOn: Bool
+    private(set) var textSize: TextSize
 
     private init() {
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "moj.appearance") ?? "") ?? .light
         fontSet = FontSet(rawValue: UserDefaults.standard.string(forKey: "moj.fontSet") ?? "") ?? .a
+        soundsOn = UserDefaults.standard.object(forKey: "moj.sounds") as? Bool ?? true
+        textSize = TextSize(rawValue: UserDefaults.standard.string(forKey: "moj.textSize") ?? "") ?? .normal
         MojFont.current = fontSet
+        MojFont.textScale = textSize.scale
+    }
+
+    func setTextSize(_ t: TextSize) {
+        UserDefaults.standard.set(t.rawValue, forKey: "moj.textSize")
+        MojFont.textScale = t.scale
+        MojFont.clearCache()
+        textSize = t
+    }
+
+    func setSoundsOn(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "moj.sounds")
+        soundsOn = on
+        if on { Sounds.play(.goal, force: true) }
     }
 
     func setAppearance(_ a: Appearance) {
@@ -177,5 +201,30 @@ final class MojPrefs {
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         case .system: NSApp.appearance = nil
         }
+    }
+}
+
+// MARK: - الأصوات
+
+/// أصوات النظام الخفيفة بصوت منخفض. تنكتم من الإعدادات.
+@MainActor
+enum Sounds {
+    enum Cue {
+        case sessionEnd, lastMinute, backToStudy, goal
+        var name: String {
+            switch self {
+            case .sessionEnd: return "Glass"
+            case .lastMinute: return "Tink"
+            case .backToStudy: return "Pop"
+            case .goal: return "Hero"
+            }
+        }
+    }
+
+    static func play(_ cue: Cue, force: Bool = false) {
+        guard force || MojPrefs.shared.soundsOn else { return }
+        guard let s = NSSound(named: NSSound.Name(cue.name))?.copy() as? NSSound else { return }
+        s.volume = 0.35
+        s.play()
     }
 }

@@ -6,6 +6,8 @@ import AppKit
 /// أ = Rubik (مستدير، الافتراضي)، ب = Baloo Bhaijaan 2 (مستدير جداً)، ج = Readex Pro بوزن أثقل.
 enum MojFont {
     static var current: MojPrefs.FontSet = .a
+    /// تكبير خط النص (العناوين الكبيرة ما تتغير عشان ما يخرب التخطيط).
+    static var textScale: CGFloat = 1
 
     static func registerBundledFonts() {
         guard let dir = Bundle.main.resourceURL?.appendingPathComponent("Fonts"),
@@ -22,7 +24,8 @@ enum MojFont {
 
     /// النص. أقل مقاس ١٣.
     static func text(_ size: CGFloat = 16, _ weight: Font.Weight = .regular) -> Font {
-        Font(nsFont(display: false, size: max(13, size), weight: weight))
+        let base = max(13, size)
+        return Font(nsFont(display: false, size: textScale == 1 ? base : (base * textScale).rounded(), weight: weight))
     }
 
     // الخطوط «متغيّرة» (variable): نحدد الوزن بمحور wght مباشرة عشان يطلع نفس وزن التصميم بالضبط.

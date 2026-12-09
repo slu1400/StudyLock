@@ -15,7 +15,7 @@ struct TestView: View {
         let n = t.paper.questions.count
         let answered = t.paper.questions.filter { t.answers[$0.key] != nil }.count
         let lessonRef = t.paper.lessonKey.flatMap { model.catalog?.lesson(key: $0) }
-        let title: String = t.paper.isReview ? "اختبار مراجعة من «أخطائي»"
+        let title: String = t.paper.isPractice == true ? "اختبار عشوائي" : t.paper.isReview ? "اختبار مراجعة من «أخطائي»"
             : "اختبار " + (lessonRef.map { "\($0.lesson.title)، \($0.subject.name)" } ?? "")
         let flagged = t.flagged.contains(q.key)
         let tint = t.paper.isReview ? MojTint.brand : SubjectStyle.tint(lessonRef?.subject.id)
@@ -53,6 +53,7 @@ struct TestView: View {
                 HStack {
                     Text(q.question.type == .truefalse ? "صح أو خطأ" : "اختر الإجابة الصحيحة").mojText(13.5, .regular, Moj.muted)
                     Spacer()
+                    FavoriteStar(key: q.key)
                     Button {
                         update { s in if s.flagged.contains(q.key) { s.flagged.remove(q.key) } else { s.flagged.insert(q.key) } }
                     } label: {

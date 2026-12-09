@@ -27,6 +27,10 @@ struct MistakesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if total > 0 {
                     HStack(spacing: 8) {
+                        Button { withAnimation(Motion.out(0.4)) { model.flashcardsOpen = true } } label: {
+                            Label("بطاقات المراجعة", systemImage: "rectangle.on.rectangle.angled")
+                        }
+                        .buttonStyle(.moj(.outline, size: 15, height: 46))
                         Button("اختبرني فيها كلها") { model.beginReview(all: true) }.buttonStyle(.moj(.outline, size: 15, height: 46))
                         Button("اختبرني في اللي حان وقتها (\(AR.n(model.dueCount)))") { model.beginReview(all: false) }
                             .buttonStyle(CTAStyle())
@@ -149,6 +153,13 @@ struct MistakeCard: View {
                     Text("غلطت فيه " + (times == 1 ? "مرة" : times == 2 ? "مرتين" : "\(AR.n(times)) مرات")).mojText(13, .regular, Moj.muted)
                 }
                 Spacer()
+                if let q {
+                    AskChatGPTButton {
+                        model.askChatGPT(questionKey: mistake.questionKey, question: q, yours: mistake.lastAnswer,
+                                         correct: entry?.answer, explanation: entry?.explanation)
+                    }
+                }
+                FavoriteStar(key: mistake.questionKey, compact: true)
                 Button { model.reportingQuestion = mistake.questionKey } label: {
                     Label("بلّغ عن السؤال", systemImage: "flag").font(MojFont.text(13)).foregroundStyle(Moj.muted)
                         .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
@@ -175,6 +186,130 @@ struct MistakeCard: View {
 
     private func text(_ v: AnswerValue?, _ q: Question?) -> String {
         guard let v else { return "ما جاوبت" }
+        switch v {
+        case .bool(let b): return b ? "صح" : "خطأ"
+        case .choice(let id): return q?.choices?.first { $0.id == id }?.text ?? id
+        }
+    }
+}
+
+// MARK: - بطاقات المراجعة
+
+/// بطاقات من «أخطائي»: السؤال على الوجه، والإجابة الصحيحة والشرح على الظهر. للمراجعة بس، ما تغيّر مواعيد الأخطاء.
+struct FlashcardsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var index = 0
+    @State private var flipped = false
+    @State private var order: [String] = []
+
+    var body: some View {
+        let keys = order.filter { model.state.mistakes[$0] != nil }
+        VStack(spacing: 16) {
+            HStack {
+                Text("بطاقات المراجعة").mojDisplay(22, .bold)
+                Spacer()
+                if !keys.isEmpty { Text("\(AR.n(min(index, keys.count - 1) + 1)) من \(AR.n(keys.count))").mojText(14, .regular, Moj.muted) }
+                Button { close() } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Moj.muted)
+                        .frame(width: 32, height: 32).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("إغلاق البطاقات")
+            }
+            if keys.isEmpty {
+                Text("ما فيه أخطاء للمراجعة").mojText(16, .regular, Moj.muted).frame(maxWidth: .infinity, minHeight: 300)
+            } else {
+                let key = keys[min(index, keys.count - 1)]
+                card(key)
+                    .id(key + (flipped ? "-b" : "-f"))
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)), removal: .opacity))
+                    .onTapGesture { withAnimation(Motion.out(0.35)) { flipped.toggle() } }
+                HStack(spacing: 10) {
+                    Button { go(-1, keys.count) } label: { Label("السابق", systemImage: "chevron.right") }
+                        .buttonStyle(.moj(.outline, size: 15, height: 44))
+                        .keyboardShortcut(.rightArrow, modifiers: [])
+                        .disabled(index == 0)
+                    Spacer()
+                    Button(flipped ? "الوجه" : "اقلب البطاقة") { withAnimation(Motion.out(0.35)) { flipped.toggle() } }
+                        .buttonStyle(.moj(.teal, size: 15, height: 44))
+                        .keyboardShortcut(.space, modifiers: [])
+                    Spacer()
+                    Button { go(1, keys.count) } label: { Label("التالي", systemImage: "chevron.left") }
+                        .buttonStyle(.moj(.outline, size: 15, height: 44))
+                        .keyboardShortcut(.leftArrow, modifiers: [])
+                        .disabled(index >= keys.count - 1)
+                }
+            }
+        }
+        .padding(28)
+        .frame(width: 640)
+        .mojCard()
+        .onAppear {
+            order = model.state.mistakes.values.sorted { a, b in
+                a.wrongCount != b.wrongCount ? a.wrongCount > b.wrongCount : a.nextReview < b.nextReview
+            }.map(\.questionKey)
+            index = 0
+        }
+    }
+
+    private func go(_ d: Int, _ count: Int) {
+        let n = max(0, min(count - 1, index + d))
+        guard n != index else { return }
+        withAnimation(Motion.out(0.35)) { index = n; flipped = false }
+        model.userActivity()
+    }
+
+    private func close() {
+        withAnimation(Motion.out(0.4)) { model.flashcardsOpen = false }
+    }
+
+    @ViewBuilder private func card(_ key: String) -> some View {
+        let lk = LessonKey.split(questionKey: key).lesson
+        let ref = model.catalog?.lesson(key: lk)
+        let q = model.core?.question(forKey: key)
+        let tint = SubjectStyle.tint(ref?.subject.id)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Chip(text: ref?.subject.name ?? "", tint: tint)
+                Text(ref?.lesson.title ?? "").mojText(13, .regular, Moj.muted).lineLimit(1)
+                Spacer()
+                Text(flipped ? "الإجابة" : "السؤال").mojText(13, .medium, flipped ? Moj.success.text : Moj.muted)
+            }
+            if !flipped {
+                Text(q?.text ?? "سؤال محذوف").font(MojFont.text(19, .medium)).foregroundStyle(Moj.ink)
+                    .lineSpacing(8).fixedSize(horizontal: false, vertical: true)
+                if let ch = q?.choices, !ch.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(ch) { c in Label(c.text, systemImage: "circle").mojText(15, .regular, Moj.inkSecondary) }
+                    }
+                }
+                Spacer(minLength: 0)
+                Text("فكّر في الإجابة، بعدين اقلب البطاقة").mojText(13, .regular, Moj.faint)
+            } else {
+                let entry = model.core?.correctAnswer(forKey: key)
+                Text(answerText(entry?.answer, q)).font(MojFont.display(26, .semibold)).foregroundStyle(Moj.success.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let e = entry?.explanation, !e.isEmpty {
+                    ScrollView {
+                        Text(e).mojText(15, .regular, Moj.inkSecondary).lineSpacing(6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .scrollIndicators(.never)
+                }
+                Spacer(minLength: 0)
+                Text(q?.text ?? "").mojText(13, .regular, Moj.muted).lineLimit(2)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, minHeight: 320, maxHeight: 420, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(flipped ? Moj.mint : Moj.surfaceSoft))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Moj.line, lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+
+    private func answerText(_ v: AnswerValue?, _ q: Question?) -> String {
+        guard let v else { return "…" }
         switch v {
         case .bool(let b): return b ? "صح" : "خطأ"
         case .choice(let id): return q?.choices?.first { $0.id == id }?.text ?? id

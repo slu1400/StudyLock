@@ -267,3 +267,565 @@ struct SecondaryDisplayView: View {
         .environment(\.mojAmbient, false)
     }
 }
+
+// MARK: - اليوم
+
+/// شاشة «اليوم»: كمّل من حيث وقفت، الدرس التالي، الهدف اليومي، السلسلة، والخطة المقترحة.
+struct TodayView: View {
+    @Environment(AppModel.self) private var model
+    @State private var editingGoal = false
+    @State private var goalKind: DailyGoalKind = .lessons
+    @State private var goalTarget = 2
+    @State private var practiceSubjects: Set<String> = []
+    @State private var practiceCount = 10
+
+    var body: some View {
+        let plan = model.core?.dailyPlan()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header.reveal()
+                HStack(alignment: .top, spacing: 14) {
+                    resumeCard.frame(maxWidth: .infinity).reveal(0.05)
+                    nextCard.frame(maxWidth: .infinity).reveal(0.08)
+                }
+                HStack(alignment: .top, spacing: 14) {
+                    goalCard.frame(width: 350).reveal(0.11)
+                    planCard(plan).frame(maxWidth: .infinity).reveal(0.14)
+                }
+                practiceCard.reveal(0.17)
+            }
+            .padding(4)
+        }
+        .scrollIndicators(.never)
+    }
+
+    private func cardTitle(_ t: String, icon: String) -> some View {
+        Label(t, systemImage: icon).mojDisplay(18, .semibold)
+    }
+
+    // MARK: الرأس
+
+    private var header: some View {
+        let streak = model.streak
+        let tz = model.state.period?.timeZone ?? .current
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(AR.date(model.now, tz: tz)).mojDisplay(30, .semibold)
+                Text("باقي \(AR.daysWord(model.daysLeft)) على موعد النهاية").mojText(14, .regular, Moj.muted)
+            }
+            Spacer()
+            HStack(spacing: 8) {
+                Image(systemName: "flame").font(.system(size: 15)).foregroundStyle(Moj.warning.text)
+                VStack(alignment: .leading, spacing: -2) {
+                    Text("سلسلة المذاكرة").mojText(13, .regular, Moj.muted)
+                    Text(streak == 0 ? "ابدأها اليوم" : AR.daysWord(streak) + " ورا بعض").mojDisplay(18, .semibold, Moj.warning.text)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(Capsule().fill(Moj.warning.soft))
+            .help("اليوم ينحسب في السلسلة لو ذاكرت نص ساعة على الأقل")
+            if model.dueCount > 0 {
+                Button { model.beginReview(all: false) } label: {
+                    Label("راجع \(AR.n(model.dueCount)) من أخطائي", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .buttonStyle(.moj(.outline, size: 14, height: 44))
+            }
+        }
+    }
+
+    // MARK: كمّل من حيث وقفت
+
+    private var resumeCard: some View {
+        let key = model.resumeLessonKey
+        let ref = key.flatMap { model.catalog?.lesson(key: $0) }
+        let tint = SubjectStyle.tint(ref?.subject.id)
+        return VStack(alignment: .leading, spacing: 10) {
+            cardTitle("كمّل من حيث وقفت", icon: "bookmark")
+            if let ref, let key {
+                HStack(spacing: 10) {
+                    SubjectIcon(subjectId: ref.subject.id, size: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ref.lesson.title).mojText(16, .medium).lineLimit(1)
+                        Text("\(ref.subject.name)، صفحة \(AR.n(model.progress(key).lastPage + 1)) من \(AR.n(ref.lesson.pageCount))")
+                            .mojText(13, .regular, Moj.muted).lineLimit(1)
+                    }
+                }
+                Button { model.resume() } label: { Label("كمّل", systemImage: "play.fill") }
+                    .buttonStyle(.moj(.tint, size: 15, height: 44))
+                    .environment(\.mojTint, tint)
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Text("أول ما تفتح درس، بتلقاه هنا عشان ترجع له بضغطة").mojText(14, .regular, Moj.muted)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
+        .mojCard()
+    }
+
+    // MARK: الدرس التالي
+
+    private var nextCard: some View {
+        let key = model.suggestedKey
+        let ref = key.flatMap { model.catalog?.lesson(key: $0) }
+        let tint = SubjectStyle.tint(ref?.subject.id)
+        return VStack(alignment: .leading, spacing: 10) {
+            cardTitle("الدرس التالي", icon: "arrow.forward.circle")
+            if let ref, let key {
+                HStack(spacing: 10) {
+                    SubjectIcon(subjectId: ref.subject.id, size: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ref.lesson.title).mojText(16, .medium).lineLimit(1)
+                        Text("\(ref.subject.name)، \(ref.unit.title)").mojText(13, .regular, Moj.muted).lineLimit(1)
+                    }
+                }
+                Button { model.mode = .pdf; model.open(lessonKey: key) } label: { Label("افتحه", systemImage: "book") }
+                    .buttonStyle(.moj(.soft, size: 15, height: 44))
+                    .environment(\.mojTint, tint)
+            } else {
+                Text("خلّصت كل الدروس المختارة").mojText(14, .regular, Moj.muted)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
+        .mojCard()
+    }
+
+    // MARK: الهدف اليومي
+
+    private var goalCard: some View {
+        let g = model.dailyGoal
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                cardTitle("هدفك اليوم", icon: "target")
+                Spacer()
+                if g != nil && !editingGoal {
+                    Button("تعديل") { startEdit() }.buttonStyle(.moj(.ghost, size: 13.5, height: 34))
+                }
+            }
+            if editingGoal || g == nil {
+                goalEditor
+            } else if let g {
+                HStack(spacing: 16) {
+                    ZStack {
+                        Circle().stroke(Moj.track, lineWidth: 10)
+                        Circle().trim(from: 0, to: g.fraction)
+                            .stroke(g.achieved ? Moj.tealButton : Moj.teal, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(Motion.slowSpring, value: g.fraction)
+                        if g.achieved {
+                            Image(systemName: "checkmark").font(.system(size: 22, weight: .semibold)).foregroundStyle(Moj.tealButton)
+                        } else {
+                            Text(AR.percent(g.fraction * 100)).mojDisplay(18, .semibold)
+                        }
+                    }
+                    .frame(width: 84, height: 84)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(goalLine(g)).mojText(16, .medium)
+                        Text(g.achieved ? "حققته، كل الاحترام" : remainingLine(g)).mojText(13.5, .regular, g.achieved ? Moj.tealText : Moj.muted)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, minHeight: 200, alignment: .topLeading)
+        .mojCard()
+    }
+
+    private var goalEditor: some View {
+        let range = DailyGoal.range(goalKind)
+        let step = goalKind == .lessons ? 1 : 15
+        return VStack(alignment: .leading, spacing: 12) {
+            Segmented(options: [(DailyGoalKind.lessons, "دروس"), (.minutes, "دقائق")],
+                      selection: Binding(get: { goalKind }, set: { k in
+                          goalKind = k
+                          goalTarget = k == .lessons ? 2 : 120
+                      }))
+            HStack(spacing: 12) {
+                IconButton(icon: "minus", label: "أقل", size: 36) { goalTarget = max(range.lowerBound, goalTarget - step) }
+                Text(goalKind == .lessons ? AR.lessonsWord(goalTarget) : AR.duration(Double(goalTarget) * 60))
+                    .mojDisplay(22, .semibold).monospacedDigit().frame(minWidth: 110)
+                    .contentTransition(.numericText())
+                IconButton(icon: "plus", label: "أكثر", size: 36) { goalTarget = min(range.upperBound, goalTarget + step) }
+            }
+            HStack(spacing: 8) {
+                Button("احفظ الهدف") {
+                    model.setDailyGoal(DailyGoal(kind: goalKind, target: goalTarget))
+                    editingGoal = false
+                }
+                .buttonStyle(.moj(.teal, size: 14.5, height: 42))
+                if model.dailyGoal != nil {
+                    Button("بدون هدف") { model.setDailyGoal(nil); editingGoal = false }.buttonStyle(.moj(.outline, size: 14.5, height: 42))
+                    Button("إلغاء") { editingGoal = false }.buttonStyle(.moj(.ghost, size: 14.5, height: 42))
+                }
+            }
+        }
+    }
+
+    private func startEdit() {
+        if let g = model.state.dailyGoal { goalKind = g.kind; goalTarget = g.target }
+        editingGoal = true
+    }
+
+    private func goalLine(_ g: DailyGoalProgress) -> String {
+        switch g.goal.kind {
+        case .lessons: return "\(AR.n(min(g.done, g.goal.target))) من \(AR.lessonsWord(g.goal.target))"
+        case .minutes: return "\(AR.duration(Double(g.done) * 60)) من \(AR.duration(Double(g.goal.target) * 60))"
+        }
+    }
+
+    private func remainingLine(_ g: DailyGoalProgress) -> String {
+        let left = max(0, g.goal.target - g.done)
+        switch g.goal.kind {
+        case .lessons: return "باقي " + AR.lessonsWord(left)
+        case .minutes: return "باقي " + AR.duration(Double(left) * 60)
+        }
+    }
+
+    // MARK: الاختبار العشوائي
+
+    private var practiceCard: some View {
+        let subjects = model.selectedSubjects.filter(\.hasTests)
+        let chosen = practiceSubjects.isEmpty ? Set(subjects.map(\.id)) : practiceSubjects
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                cardTitle("اختبار عشوائي", icon: "shuffle")
+                Spacer()
+                Text("ما يأثر على تقدم الدروس، والغلط ينحفظ في «أخطائي»").mojText(13, .regular, Moj.muted)
+            }
+            HStack(spacing: 10) {
+                ForEach(subjects) { s in
+                    let on = chosen.contains(s.id)
+                    let t = SubjectStyle.tint(s.id)
+                    Button {
+                        var next = chosen
+                        if on { next.remove(s.id) } else { next.insert(s.id) }
+                        if !next.isEmpty { practiceSubjects = next }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 14))
+                            Text(s.name).font(MojFont.text(14, on ? .medium : .regular))
+                        }
+                        .foregroundStyle(on ? t.text : Moj.inkSecondary)
+                        .padding(.horizontal, 14).frame(height: 38)
+                        .background(Capsule().fill(on ? t.soft : Moj.surface))
+                        .overlay(Capsule().strokeBorder(on ? Color.clear : Moj.line, lineWidth: 1))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressScale(scale: 0.96))
+                }
+                Spacer()
+                IconButton(icon: "minus", label: "أقل", size: 36) { practiceCount = max(StateEngine.practiceRange.lowerBound, practiceCount - 5) }
+                Text("\(AR.n(practiceCount)) سؤال").mojDisplay(20, .semibold).monospacedDigit().frame(minWidth: 80)
+                    .contentTransition(.numericText())
+                IconButton(icon: "plus", label: "أكثر", size: 36) { practiceCount = min(StateEngine.practiceRange.upperBound, practiceCount + 5) }
+                Button { model.beginPractice(subjects: Array(chosen), count: practiceCount) } label: {
+                    Label("ابدأ", systemImage: "play.fill")
+                }
+                .buttonStyle(.moj(.teal, size: 15, height: 44))
+                .disabled(subjects.isEmpty || model.state.phase != .studying)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .mojCard()
+    }
+
+    // MARK: الخطة المقترحة
+
+    private func planCard(_ plan: DailyPlan?) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                cardTitle("خطة مقترحة لليوم", icon: "list.bullet.rectangle")
+                Spacer()
+                Text("مو إلزامية").mojText(13, .regular, Moj.muted)
+            }
+            if let plan {
+                Text(plan.remaining == 0 ? "خلّصت كل الدروس"
+                     : "باقي \(AR.lessonsWord(plan.remaining)) في \(AR.daysWord(plan.daysLeft))، يعني تقريباً \(AR.lessonsWord(plan.lessonsPerDay)) باليوم")
+                    .mojText(14, .regular, Moj.inkSecondary)
+                if plan.today.isEmpty && plan.remaining > 0 {
+                    Label("خلّصت نصيب اليوم (\(AR.lessonsWord(plan.doneToday)))، أي درس زيادة يخفف بكرة", systemImage: "checkmark.seal")
+                        .mojText(14, .regular, Moj.tealText)
+                }
+                ForEach(Array(plan.today.enumerated()), id: \.element) { i, k in
+                    if let ref = model.catalog?.lesson(key: k) {
+                        Button { model.mode = .pdf; model.open(lessonKey: k) } label: {
+                            HStack(spacing: 10) {
+                                Text(AR.n(i + 1)).mojText(13, .medium, Moj.muted).frame(width: 18)
+                                SubjectIcon(subjectId: ref.subject.id, size: 26)
+                                Text(ref.lesson.title).mojText(14.5).lineLimit(1)
+                                Spacer()
+                                Text(ref.subject.name).mojText(13, .regular, SubjectStyle.tint(ref.subject.id).text)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Moj.surfaceSoft))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScale(scale: 0.98))
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, minHeight: 200, alignment: .topLeading)
+        .mojCard()
+    }
+}
+
+// MARK: - المفضلة
+
+struct FavoritesView: View {
+    @Environment(AppModel.self) private var model
+    @State private var section = 0
+
+    var body: some View {
+        let all = model.state.favorites ?? []
+        let questions: [String] = all.filter(FavoriteKey.isQuestion).reversed()
+        let pages: [FavPage] = all.compactMap { k in FavoriteKey.splitPage(k).map { FavPage(id: k, lessonKey: $0.lesson, index: $0.index) } }.reversed()
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("علّم أي سؤال أو صفحة بالنجمة عشان ترجع لها هنا").mojText(14, .regular, Moj.muted)
+                Spacer()
+                Segmented(options: [(0, "الأسئلة (\(AR.n(questions.count)))"), (1, "الصفحات (\(AR.n(pages.count)))")], selection: $section)
+                    .fixedSize()
+            }
+            .reveal()
+            if (section == 0 ? questions.isEmpty : pages.isEmpty) {
+                VStack(spacing: 10) {
+                    Image(systemName: "star").font(.system(size: 34)).foregroundStyle(Moj.warning.solid)
+                    Text(section == 0 ? "ما فيه أسئلة في المفضلة" : "ما فيه صفحات في المفضلة").mojDisplay(24, .semibold)
+                    Text(section == 0 ? "النجمة موجودة في الاختبار، وفي «أخطائي»، وفي النتيجة" : "النجمة موجودة في شريط الصفحة تحت المنهج")
+                        .mojText(15, .regular, Moj.muted)
+                }
+                .padding(40)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .mojCard()
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14, alignment: .top)], spacing: 14) {
+                        if section == 0 {
+                            ForEach(questions, id: \.self) { k in FavoriteQuestionCard(key: k) }
+                        } else {
+                            ForEach(pages) { item in FavoritePageCard(key: item.id, lessonKey: item.lessonKey, index: item.index) }
+                        }
+                    }
+                    .padding(2)
+                }
+                .scrollIndicators(.never)
+            }
+        }
+        .onChange(of: section) { _, _ in model.markTransition() }
+    }
+}
+
+struct FavPage: Identifiable { let id: String; let lessonKey: String; let index: Int }
+
+struct FavoriteQuestionCard: View {
+    @Environment(AppModel.self) private var model
+    let key: String
+
+    var body: some View {
+        let lk = LessonKey.split(questionKey: key).lesson
+        let ref = model.catalog?.lesson(key: lk)
+        let q = model.core?.question(forKey: key)
+        let tint = SubjectStyle.tint(ref?.subject.id)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Chip(text: ref?.subject.name ?? "", tint: tint)
+                Text(ref?.lesson.title ?? "").mojText(13, .regular, Moj.muted).lineLimit(1)
+                Spacer()
+                FavoriteStar(key: key, compact: true)
+            }
+            Text(q?.text ?? "سؤال محذوف").mojText(15.5).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+            if let ch = q?.choices, !ch.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(ch) { c in Label(c.text, systemImage: "circle").mojText(14, .regular, Moj.inkSecondary) }
+                }
+            }
+            HStack {
+                Spacer()
+                Button {
+                    if let p = q?.page, let i = model.pageIndex(lessonKey: lk, printed: p) { model.open(lessonKey: lk, page: i) }
+                    else { model.mode = .pdf; model.open(lessonKey: lk) }
+                } label: {
+                    Label("افتح الدرس", systemImage: "book").mojText(13.5, .regular, tint.text)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(Capsule().fill(tint.soft)).contentShape(Capsule())
+                }
+                .buttonStyle(PressScale(scale: 0.96))
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .mojCard()
+    }
+}
+
+struct FavoritePageCard: View {
+    @Environment(AppModel.self) private var model
+    let key: String
+    let lessonKey: String
+    let index: Int
+
+    var body: some View {
+        let ref = model.catalog?.lesson(key: lessonKey)
+        let tint = SubjectStyle.tint(ref?.subject.id)
+        Button { model.open(lessonKey: lessonKey, page: index) } label: {
+            HStack(spacing: 12) {
+                SubjectIcon(subjectId: ref?.subject.id ?? "", size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ref?.lesson.title ?? lessonKey).mojText(15.5, .medium).lineLimit(1)
+                    Text("\(ref?.subject.name ?? "")، الصفحة \(AR.n(index + 1)) في الدرس\(printed.map { "، ص \($0)" } ?? "")")
+                        .mojText(13, .regular, Moj.muted).lineLimit(1)
+                }
+                Spacer()
+                FavoriteStar(key: key, compact: true)
+                Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).foregroundStyle(tint.text)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale(scale: 0.98))
+        .mojCard()
+    }
+
+    private var printed: String? {
+        guard let ref = model.catalog?.lesson(key: lessonKey) else { return nil }
+        var i = 0
+        for r in ref.lesson.ranges {
+            let offset = ref.subject.file(id: r.file)?.pageOffset ?? 0
+            for p in r.from...max(r.from, r.to) {
+                if i == index { return AR.n(p - offset) }
+                i += 1
+            }
+        }
+        return nil
+    }
+}
+
+// MARK: - البحث
+
+struct SearchPanel: View {
+    @Environment(AppModel.self) private var model
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        @Bindable var model = model
+        let hits = model.searchResults()
+        let lessons = hits.filter { $0.kind == .lesson }
+        let questions = hits.filter { $0.kind == .question }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 16)).foregroundStyle(Moj.muted)
+                TextField("ابحث في عناوين الدروس والأسئلة", text: $model.searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(MojFont.text(17))
+                    .focused($focused)
+                    .onSubmit { if let first = hits.first { model.openHit(first) } }
+                    .modifier(NoWritingTools())
+                Button { model.searchOpen = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Moj.muted)
+                        .frame(width: 32, height: 32).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("إغلاق البحث")
+            }
+            .padding(.horizontal, 16).frame(height: 52)
+            .background(Capsule().fill(Moj.surfaceSoft))
+            .overlay(Capsule().strokeBorder(Moj.line, lineWidth: 1))
+            if model.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text("البحث يتجاهل التشكيل والهمزات، مثلاً «مساله» تلقى «مسألة»").mojText(13.5, .regular, Moj.muted).padding(.horizontal, 6)
+            } else if hits.isEmpty {
+                Text("ما لقيت شي").mojText(14, .regular, Moj.muted).padding(.horizontal, 6)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !lessons.isEmpty { section("الدروس", lessons) }
+                        if !questions.isEmpty { section("الأسئلة", questions) }
+                    }
+                }
+                .scrollIndicators(.never)
+                .frame(maxHeight: 460)
+            }
+        }
+        .padding(18)
+        .frame(width: 620)
+        .mojCard(radius: 28)
+        .onAppear { focused = true }
+    }
+
+    private func section(_ title: String, _ items: [SearchHit]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).mojText(13, .medium, Moj.muted).padding(.horizontal, 6).padding(.top, 4)
+            ForEach(items) { h in row(h) }
+        }
+    }
+
+    private func row(_ h: SearchHit) -> some View {
+        let ref = model.catalog?.lesson(key: h.lessonKey)
+        let tint = SubjectStyle.tint(ref?.subject.id)
+        return Button { model.openHit(h) } label: {
+            HStack(spacing: 10) {
+                SubjectIcon(subjectId: ref?.subject.id ?? "", size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(h.title).mojText(14.5).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(h.kind == .lesson ? "\(ref?.subject.name ?? "")، \(ref?.unit.title ?? "")"
+                                           : "\(ref?.subject.name ?? "")، \(ref?.lesson.title ?? "")" + (h.page.map { "، صفحة \(AR.n($0))" } ?? ""))
+                        .mojText(13, .regular, tint.text).lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Moj.surfaceSoft))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale(scale: 0.98))
+    }
+}
+
+// MARK: - تقييم الدرس
+
+struct LessonReportCard: View {
+    @Environment(AppModel.self) private var model
+    let lessonKey: String
+
+    var body: some View {
+        let ref = model.catalog?.lesson(key: lessonKey)
+        let r = model.lessonReport(lessonKey)
+        let tint = SubjectStyle.tint(ref?.subject.id)
+        VStack(spacing: 16) {
+            ZStack {
+                Circle().fill(tint.solid)
+                DrawnCheck(color: .white, lineWidth: 5, delay: 0.2).frame(width: 30, height: 30)
+            }
+            .frame(width: 64, height: 64)
+            Text("تقييم «\(ref?.lesson.title ?? "")»").mojDisplay(24, .semibold).multilineTextAlignment(.center)
+            if let r {
+                HStack(spacing: 12) {
+                    StatTile(title: "وقتك في الدرس", value: AR.duration(r.seconds), note: nil, icon: "clock", tint: tint)
+                    StatTile(title: "الصفحات المقروءة", value: "\(AR.n(r.pagesRead)) من \(AR.n(r.pageCount))", note: nil, icon: "doc.text", tint: tint)
+                }
+                Text(ratingText(r)).mojText(15, .regular, Moj.inkSecondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button("تمام") { withAnimation(Motion.out(0.4)) { model.lessonReportShown = nil } }
+                .buttonStyle(.moj(.primary, expand: true))
+                .keyboardShortcut(.defaultAction)
+        }
+        .padding(28)
+        .frame(width: 480)
+        .mojCard()
+    }
+
+    private func ratingText(_ r: LessonReport) -> String {
+        switch r.rating {
+        case .thorough: return "قراءة متأنية: مريت على أغلب الصفحات وأخذت وقتك فيها"
+        case .good: return "قراءة جيدة. لو رجعت للصفحات اللي ما انقرت، بتثبت أكثر"
+        case .quick: return "قراءة سريعة: صفحات كثير ما أخذت وقتها. ارجع لها لو تحس فيه شي ما ثبت"
+        case .notStarted: return "ما فيه وقت مسجّل في هذا الدرس للحين"
+        }
+    }
+}

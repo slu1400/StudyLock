@@ -226,6 +226,7 @@ struct LessonPane: View {
         }
         .overlay(alignment: .topTrailing) {
             VStack(alignment: .trailing, spacing: 12) {
+                if model.formulasOpen { FormulaSheetPanel(subject: ref.subject).transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity)) }
                 if model.calcOpen { CalculatorPanel().transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity)) }
                 if model.notesOpen { ScratchpadPanel(lessonKey: key, title: ref.lesson.title).transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity)) }
             }
@@ -234,6 +235,13 @@ struct LessonPane: View {
             .padding(.trailing, 36)
         }
         .animation(Motion.out(0.5), value: model.calcOpen)
+        .animation(Motion.out(0.5), value: model.formulasOpen)
+        .onChange(of: jumpToken) { _, _ in applyJump() }
+        .onChange(of: model.webRequest) { _, u in
+            guard let u else { return }
+            if let wv = gate?.webView { wv.load(URLRequest(url: u)); model.webRequest = nil }
+            else { Task { @MainActor in try? await Task.sleep(for: .seconds(1.5)); model.webRequest = nil } }
+        }
         .animation(Motion.out(0.5), value: model.notesOpen)
         .onAppear(perform: setup)
         .onChange(of: model.mode) { _, m in
@@ -243,11 +251,22 @@ struct LessonPane: View {
         .onDisappear { model.core?.reportPage(lessonKey: nil, index: nil) }
     }
 
+    private var jumpToken: String { model.pageJump.map { "\($0.lessonKey)@\($0.index)" } ?? "" }
+
+    /// طلب فتح صفحة معيّنة والدرس مفتوح أصلاً.
+    private func applyJump() {
+        guard let j = model.pageJump, j.lessonKey == key else { return }
+        model.pageJump = nil
+        pdf.go(j.index)
+    }
+
     private func setup() {
         let doc = model.content?.lessonDocument(ref)
         loadFailed = doc == nil
         pdf.lesson = doc
-        let start = min(model.progress(key).lastPage, max(0, (doc?.document.pageCount ?? 1) - 1))
+        var wanted = model.progress(key).lastPage
+        if let j = model.pageJump, j.lessonKey == key { wanted = j.index; model.pageJump = nil }
+        let start = min(wanted, max(0, (doc?.document.pageCount ?? 1) - 1))
         pdf.index = start
         pdf.onPage = { [weak model] i in model?.core?.reportPage(lessonKey: ref.key, index: i); model?.userActivity() }
         pdf.onActivity = { [weak model] in model?.userActivity() }
@@ -256,6 +275,10 @@ struct LessonPane: View {
             let g = WebGate(navigationDomains: catalog.navigationDomains, resourceDomains: catalog.resourceDomains)
             g.onVideoActivity = { [weak model] in model?.videoActivity() }
             gate = g
+        }
+        if model.webRequest != nil {
+            // الصفحة تنفتح من startURL، وبعدها نمسح الطلب.
+            Task { @MainActor in try? await Task.sleep(for: .seconds(1.5)); model.webRequest = nil }
         }
     }
 
@@ -377,6 +400,15 @@ struct LessonPane: View {
             ghostIcon("minus.magnifyingglass", "تصغير") { pdf.zoomOut() }
             ghostIcon("plus.magnifyingglass", "تكبير") { pdf.zoomIn() }
             ghostIcon("arrow.left.and.right", "ملاءمة العرض") { pdf.fitWidth() }
+            let pageFav = model.isFavorite(FavoriteKey.page(key, pdf.index))
+            Button { model.toggleFavorite(FavoriteKey.page(key, pdf.index)) } label: {
+                Image(systemName: pageFav ? "star.fill" : "star").font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(pageFav ? Moj.warning.solid : Moj.ink)
+                    .frame(width: 36, height: 36).contentShape(Circle())
+            }
+            .buttonStyle(PressScale())
+            .help(pageFav ? "شيل الصفحة من المفضلة" : "أضف الصفحة للمفضلة")
+            .accessibilityLabel(pageFav ? "شيل الصفحة من المفضلة" : "أضف الصفحة للمفضلة")
             if searching {
                 HStack(spacing: 6) {
                     TextField("بحث في الدرس", text: $pdf.searchText)
@@ -455,7 +487,7 @@ struct LessonPane: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
                 .background(Moj.surfaceSoft)
-                WebGateView(gate: gate, startURL: lessonURL ?? URL(string: "https://chatgpt.com"))
+                WebGateView(gate: gate, startURL: model.webRequest ?? lessonURL ?? URL(string: "https://chatgpt.com"))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -511,6 +543,7 @@ struct LessonPane: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if !hasTests { lessonTimer(timed: timed, done: p.status.isComplete) }
             Button {
                 if hasTests { model.beginTest(lessonKey: key) } else { model.markDone(key) }
             } label: {
@@ -528,6 +561,45 @@ struct LessonPane: View {
         .background(Moj.surface.opacity(0.85))
         .overlay(alignment: .top) { Rectangle().fill(Moj.line).frame(height: 1) }
         .reveal(0.22)
+    }
+
+    /// عداد الوقت في الدرس (للمواد بدون اختبارات)، وزر تقييم الدرس بعد ما يخلص.
+    @ViewBuilder private func lessonTimer(timed: Bool, done: Bool) -> some View {
+        let spent = model.lessonSecondsSpent(key)
+        let need = (ref.subject.minLessonMinutes ?? 0) * 60
+        let reached = !timed || spent >= need
+        if done {
+            Button { withAnimation(Motion.out(0.5)) { model.lessonReportShown = key } } label: {
+                Label("تقييم الدرس", systemImage: "chart.bar.doc.horizontal").mojText(14, .regular, tint.text)
+                    .padding(.horizontal, 14).frame(height: 40)
+                    .background(Capsule().fill(tint.soft)).contentShape(Capsule())
+            }
+            .buttonStyle(PressScale(scale: 0.96))
+        } else {
+            HStack(spacing: 8) {
+                Image(systemName: reached ? "checkmark.circle" : "timer").font(.system(size: 14)).foregroundStyle(tint.text)
+                VStack(alignment: .leading, spacing: -2) {
+                    Text(timed ? (reached ? "وصلت الحد الأدنى" : "وقتك في الدرس، الحد \(AR.n(Int(need / 60))) د") : "وقتك في الدرس")
+                        .mojText(13, .regular, Moj.muted).lineLimit(1)
+                    Text(AR.clock(spent))
+                        .font(MojFont.display(17, .semibold)).monospacedDigit().foregroundStyle(Moj.ink).lineLimit(1)
+                        .contentTransition(.numericText())
+                }
+            }
+            .padding(.horizontal, 14).frame(height: 48)
+            .background {
+                GeometryReader { g in
+                    Rectangle().fill(tint.soft)
+                        .frame(width: timed ? g.size.width * min(1, spent / max(1, need)) : 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .animation(.linear(duration: 1), value: spent)
+                }
+            }
+            .clipShape(Capsule())
+            .overlay(Capsule().strokeBorder(Moj.line, lineWidth: 1))
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private func goalText(_ g: HourGoal) -> String {

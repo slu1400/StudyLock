@@ -166,6 +166,7 @@ public final class StateEngine {
     public func reportPage(lessonKey: String?, index: Int?) {
         guard let lessonKey else { state.currentPage = nil; state.currentLesson = nil; return }
         state.currentLesson = lessonKey
+        if state.lastLessonKey != lessonKey, catalog.lesson(key: lessonKey) != nil { state.lastLessonKey = lessonKey }
         // index سالب = داخل الدرس بس مو على صفحة (الشروحات).
         guard let index, index >= 0 else { state.currentPage = nil; return }
         state.currentPage = CurrentPage(lessonKey: lessonKey, index: index)
@@ -420,7 +421,7 @@ public final class StateEngine {
 
     private var excludedKeys: Set<String> { Set(state.reports.filter(\.excluded).map(\.questionKey)) }
 
-    private func makePaper(keys: [String], lessonKey: String?, isReview: Bool, shuffle: Bool) -> TestPaper {
+    private func makePaper(keys: [String], lessonKey: String?, isReview: Bool, shuffle: Bool, practice: Bool = false) -> TestPaper {
         var items: [PaperQuestion] = keys.compactMap { key in
             guard var q = question(forKey: key) else { return nil }
             if q.fixedOrder != true, let ch = q.choices { q.choices = ch.shuffled() }
@@ -428,12 +429,29 @@ public final class StateEngine {
         }
         if shuffle { items.shuffle() }
         let id = UUID().uuidString
-        state.activeTest = ActiveTest(attemptId: id, lessonKey: lessonKey, isReview: isReview,
+        state.activeTest = ActiveTest(attemptId: id, lessonKey: lessonKey, isReview: isReview, isPractice: practice ? true : nil,
                                       questionKeys: items.map(\.key), startedAt: now)
         state.phase = .testing
         state.events.append(EventRecord(kind: .test, start: now, end: nil))
         state.lastActivityAt = now
-        return TestPaper(attemptId: id, lessonKey: lessonKey, isReview: isReview, questions: items)
+        return TestPaper(attemptId: id, lessonKey: lessonKey, isReview: isReview, isPractice: practice ? true : nil, questions: items)
+    }
+
+    /// حدود الاختبار العشوائي.
+    public static let practiceRange = 5...50
+
+    /// اختبار عشوائي من الدروس المختارة في مادة أو أكثر (اللي فيها اختبارات). ما يغيّر حالة الدروس،
+    /// بس الأسئلة الغلط تنحفظ في «أخطائي» مثل أي اختبار.
+    public func beginPractice(subjects: [String], count: Int) throws -> TestPaper {
+        guard state.phase == .studying else { throw EngineError.notAllowedNow }
+        guard Self.practiceRange.contains(count) else { throw EngineError.notAllowedNow }
+        let wanted = Set(subjects)
+        let excluded = excludedKeys
+        let lessons = selectedLessons.filter { wanted.contains(LessonKey.subjectId($0)) && (catalog.lesson(key: $0)?.subject.hasTests ?? false) }
+        let pool = lessons.flatMap { lk in questions(for: lk).map { LessonKey.question(lk, $0.id) } }.filter { !excluded.contains($0) }
+        guard !pool.isEmpty else { throw EngineError.unknownLesson }
+        commitIfActive()
+        return makePaper(keys: Array(pool.shuffled().prefix(count)), lessonKey: nil, isReview: true, shuffle: false, practice: true)
     }
 
     public func beginTest(lessonKey: String) throws -> TestPaper {
@@ -517,7 +535,7 @@ public final class StateEngine {
             breakStarted = true
         }
         save()
-        return TestResult(lessonKey: active.lessonKey, isReview: active.isReview, score: score, correctCount: correctCount,
+        return TestResult(lessonKey: active.lessonKey, isReview: active.isReview, isPractice: active.isPractice, score: score, correctCount: correctCount,
                           total: total, passed: passed, wasAlreadyPassed: wasPassed, bestScore: best, wrong: wrong,
                           finishedPeriod: finished, breakStarted: breakStarted, reviewCleared: cleared,
                           reviewRemaining: state.mistakes.count)
@@ -605,6 +623,43 @@ public final class StateEngine {
 
     public func reportQuestion(key: String, reason: ReportReason, note: String) {
         state.reports.append(QuestionReport(id: UUID().uuidString, questionKey: key, reason: reason, note: note, date: now, excluded: false))
+        save()
+    }
+
+    // MARK: - المفضلة والهدف اليومي (ما تغيّر القفل)
+
+    public func isFavorite(_ key: String) -> Bool { state.favorites?.contains(key) ?? false }
+
+    /// يضيف سؤال أو صفحة للمفضلة أو يشيلها. يرجع الحالة الجديدة.
+    @discardableResult
+    public func toggleFavorite(_ key: String) throws -> Bool {
+        var list = state.favorites ?? []
+        if let i = list.firstIndex(of: key) {
+            list.remove(at: i)
+            state.favorites = list
+            save()
+            return false
+        }
+        if FavoriteKey.isQuestion(key) {
+            guard question(forKey: key) != nil else { throw EngineError.unknownLesson }
+        } else if let page = FavoriteKey.splitPage(key) {
+            guard let ref = catalog.lesson(key: page.lesson), page.index < max(1, ref.lesson.pageCount) else { throw EngineError.unknownLesson }
+        } else {
+            throw EngineError.unknownLesson
+        }
+        guard list.count < 500 else { throw EngineError.notAllowedNow }
+        list.append(key)
+        state.favorites = list
+        save()
+        return true
+    }
+
+    /// nil يشيل الهدف.
+    public func setDailyGoal(_ goal: DailyGoal?) throws {
+        if let goal {
+            guard DailyGoal.range(goal.kind).contains(goal.target) else { throw EngineError.notAllowedNow }
+        }
+        state.dailyGoal = goal
         save()
     }
 
@@ -773,8 +828,12 @@ public final class StateEngine {
         var archive = state.archive
         if let s = summary() { archive.append(s) }
         let wall = state.lastKnownWallClock
+        let favorites = state.favorites
+        let goal = state.dailyGoal
         state = CoreState()
         state.archive = archive
+        state.favorites = favorites
+        state.dailyGoal = goal
         state.lastKnownWallClock = wall
         sessions = [:]
         save()

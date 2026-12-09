@@ -358,7 +358,7 @@ final class AppModel {
     // MARK: - المحتوى
 
     var catalog: ContentCatalog? { content?.catalog }
-    var settings: StudySettings { catalog?.settings ?? StudySettings() }
+    var settings: StudySettings { core?.settings ?? catalog?.settings ?? StudySettings() }
 
     var selectedSubjects: [Subject] {
         guard let catalog else { return [] }
@@ -421,6 +421,15 @@ final class AppModel {
 
     var dailyGoal: DailyGoalProgress? { _ = tickCount; return core?.dailyGoalProgress() }
     var streak: Int { _ = tickCount; return core?.studyStreak() ?? 0 }
+
+    var settingsOpen = false
+
+    /// يرجع true لو انحفظت.
+    @discardableResult
+    func setPrefs(_ p: StudyPrefs) -> Bool {
+        let token = guardianToken.flatMap { core?.isSessionValid($0) == true ? $0 : nil }
+        do { try perform { try $0.setPrefs(p, token: token) }; return true } catch { NSSound.beep(); return false }
+    }
 
     func setDailyGoal(_ goal: DailyGoal?) {
         do { try perform { try $0.setDailyGoal(goal) } } catch { NSSound.beep() }

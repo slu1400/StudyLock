@@ -119,6 +119,7 @@ func handle(_ data: Data) -> Data {
         case .resumeStudying: engine.resumeStudying(); return respond()
         case .setScreenOff(let off): engine.setScreenOff(off); return respond()
         case .markCarryOverSeen: engine.markCarryOverSeen(); return respond()
+        case .setPrefs(let p, let t): try engine.setPrefs(p, token: t); return respond()
         case .updateStatus: return respond(.update(updater.status))
         case .checkForUpdates: updater.checkSoon(); return respond(.update(updater.status))
         case .setUpdateToken(let t, let g):

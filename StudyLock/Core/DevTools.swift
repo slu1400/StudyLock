@@ -177,6 +177,9 @@ enum SnapshotRunner {
         model.stopStudying()
         await shot("04-paused", model, dir: dir)
         model.resumeStudying()
+        model.settingsOpen = true
+        await shot("04-settings", model, dir: dir)
+        model.settingsOpen = false
         model.select(tab: .progress)
         await shot("05-progress", model, dir: dir)
         model.progressSection = 1

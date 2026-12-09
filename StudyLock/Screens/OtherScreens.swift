@@ -553,18 +553,32 @@ struct TodayView: View {
 
     // MARK: الخطة المقترحة
 
+    private func planSummary(_ plan: DailyPlan) -> String {
+        if plan.remaining == 0 { return plan.reviewing ? "خلّصت كل الدروس، وهذي فترة المراجعة: ركّز على «أخطائي»" : "خلّصت كل الدروس" }
+        if plan.reviewing { return "بدأت فترة المراجعة وباقي عليك \(AR.lessonsWord(plan.remaining))، خلّصها اليوم وبعدها راجع" }
+        var s = "باقي \(AR.lessonsWord(plan.remaining)) في \(AR.daysWord(plan.daysLeft)) مذاكرة، يعني تقريباً \(AR.lessonsWord(plan.lessonsPerDay)) باليوم"
+        if let r = model.state.prefs?.reviewFrom { s += "، والمراجعة تبدأ \(AR.date(r, style: "EEEE d MMMM"))" }
+        return s
+    }
+
     private func planCard(_ plan: DailyPlan?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                cardTitle("خطة مقترحة لليوم", icon: "list.bullet.rectangle")
+                cardTitle("دروس اليوم حسب الخطة", icon: "list.bullet.rectangle")
                 Spacer()
-                Text("مو إلزامية").mojText(13, .regular, Moj.muted)
+                if let plan, !plan.today.isEmpty {
+                    Text("باقي \(AR.lessonsWord(plan.today.count))").mojText(13, .medium, Moj.tealText)
+                        .padding(.horizontal, 10).padding(.vertical, 3).background(Capsule().fill(Moj.mint))
+                }
             }
             if let plan {
-                Text(plan.remaining == 0 ? "خلّصت كل الدروس"
-                     : "باقي \(AR.lessonsWord(plan.remaining)) في \(AR.daysWord(plan.daysLeft))، يعني تقريباً \(AR.lessonsWord(plan.lessonsPerDay)) باليوم")
+                Text(planSummary(plan))
                     .mojText(14, .regular, Moj.inkSecondary)
-                if plan.today.isEmpty && plan.remaining > 0 {
+                    .fixedSize(horizontal: false, vertical: true)
+                if plan.isOffDay && plan.remaining > 0 {
+                    Label("اليوم يوم راحة في خطتك، أي درس تخلصه يخفف الأيام الجاية", systemImage: "leaf")
+                        .mojText(14, .regular, Moj.tealText)
+                } else if plan.today.isEmpty && plan.remaining > 0 {
                     Label("خلّصت نصيب اليوم (\(AR.lessonsWord(plan.doneToday)))، أي درس زيادة يخفف بكرة", systemImage: "checkmark.seal")
                         .mojText(14, .regular, Moj.tealText)
                 }

@@ -177,6 +177,8 @@ public struct CoreState: Codable, Sendable {
     public var planTargetByDay: [String: Int]?
     /// دروس ما خلصت أمس وانوزعت على الأيام الجاية.
     public var carryOver: CarryOver?
+    /// إعدادات الطالب (البريك وأيام الراحة وبداية المراجعة).
+    public var prefs: StudyPrefs?
 
     // الإحصائيات
     public var events: [EventRecord] = []
@@ -213,6 +215,36 @@ public struct CarryOver: Codable, Hashable, Sendable {
     public init(dayKey: String, missed: Int, newPerDay: Int, seen: Bool = false) {
         self.dayKey = dayKey; self.missed = missed; self.newPerDay = newPerDay; self.seen = seen
     }
+}
+
+/// إعدادات يعدلها الطالب وقت القفل (بحدود)، أو الشخص الثاني بحدود أوسع. nil = القيمة الافتراضية.
+public struct StudyPrefs: Codable, Hashable, Sendable {
+    public var studyMinutes: Double?
+    public var shortBreakMinutes: Double?
+    public var longBreakMinutes: Double?
+    public var longBreakEvery: Int?
+    /// أيام الراحة في الأسبوع (١ الأحد ... ٧ السبت): ما ينحط عليها دروس في الخطة.
+    public var offWeekdays: [Int]?
+    /// من هذا اليوم تبدأ المراجعة إلى موعد النهاية، والدروس الجديدة لازم تخلص قبله.
+    public var reviewFrom: Date?
+
+    public init(studyMinutes: Double? = nil, shortBreakMinutes: Double? = nil, longBreakMinutes: Double? = nil,
+                longBreakEvery: Int? = nil, offWeekdays: [Int]? = nil, reviewFrom: Date? = nil) {
+        self.studyMinutes = studyMinutes; self.shortBreakMinutes = shortBreakMinutes; self.longBreakMinutes = longBreakMinutes
+        self.longBreakEvery = longBreakEvery; self.offWeekdays = offWeekdays; self.reviewFrom = reviewFrom
+    }
+
+    public struct Limits: Sendable {
+        public var study: ClosedRange<Double>
+        public var shortBreak: ClosedRange<Double>
+        public var longBreak: ClosedRange<Double>
+        public var longEvery: ClosedRange<Int>
+        public var maxOffDays: Int
+    }
+    /// حدود الطالب: تخلّيه يرتب وقته بدون ما يصير القفل سهل.
+    public static let studentLimits = Limits(study: 30...90, shortBreak: 5...15, longBreak: 15...30, longEvery: 2...4, maxOffDays: 1)
+    /// حدود الشخص الثاني.
+    public static let guardianLimits = Limits(study: 15...180, shortBreak: 3...45, longBreak: 5...90, longEvery: 1...6, maxOffDays: 3)
 }
 
 public enum DailyGoalKind: String, Codable, Sendable { case lessons, minutes }

@@ -46,6 +46,8 @@ public enum GuardRequest: Codable, Sendable {
     case resumeStudying
     case setScreenOff(Bool)
     case markCarryOverSeen
+    /// إعدادات الطالب (البريك، أيام الراحة، بداية المراجعة). الرمز اختياري: معه حدود الشخص الثاني.
+    case setPrefs(StudyPrefs, token: String?)
 }
 
 public enum GuardPayload: Codable, Sendable {

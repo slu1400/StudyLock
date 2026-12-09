@@ -67,6 +67,10 @@ struct RootView: View {
                 .padding(.top, 90)
                 .transition(.scale(scale: 0.97, anchor: .top).combined(with: .opacity))
         }
+        if model.settingsOpen && model.state.phase.isLocked && model.test == nil {
+            Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.settingsOpen = false }
+            SettingsView().transition(.scale(scale: 0.96).combined(with: .opacity))
+        }
         if model.flashcardsOpen && model.state.phase.isLocked && model.test == nil {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.flashcardsOpen = false }
             FlashcardsView().transition(.scale(scale: 0.96).combined(with: .opacity))

@@ -400,6 +400,44 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(Set(plan.today.map(LessonKey.subjectId)).count, 2)
     }
 
+    func testPrefsRespectStudentLimitsAndChangeBreaks() throws {
+        try start()
+        XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(shortBreakMinutes: 40)))
+        XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(studyMinutes: 10)))
+        XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(offWeekdays: [6, 7])))
+        try engine.setPrefs(StudyPrefs(studyMinutes: 40, shortBreakMinutes: 12))
+        XCTAssertEqual(engine.settings.studyMinutes, 40)
+        XCTAssertEqual(engine.settings.shortBreakMinutes, 12)
+        XCTAssertEqual(engine.breakThreshold, 40 * 60)
+    }
+
+    func testOffDayAndReviewDateShapeThePlan() throws {
+        try start()
+        var st = engine.state
+        let tz = st.period!.timeZone
+        let todayStart = DayMath.nextDayStart(after: engine.now, timeZone: tz,
+                                              dayStart: engine.settings.dayStartOffsetSeconds).addingTimeInterval(-86400)
+        st.period!.deadline = todayStart.addingTimeInterval(10 * 86400)
+        engine.adopt(st, now: engine.now)
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        let today = cal.component(.weekday, from: todayStart.addingTimeInterval(12 * 3600))
+        try engine.setPrefs(StudyPrefs(offWeekdays: [today]))
+        let off = try XCTUnwrap(engine.dailyPlan())
+        XCTAssertTrue(off.isOffDay)
+        XCTAssertTrue(off.today.isEmpty)
+        XCTAssertEqual(off.daysLeft, 8)
+        // المراجعة بعد يومين: الدروس كلها لازم تخلص في يوم المذاكرة الباقي.
+        try engine.setPrefs(StudyPrefs(offWeekdays: [today], reviewFrom: todayStart.addingTimeInterval(2 * 86400)))
+        let plan = try XCTUnwrap(engine.dailyPlan())
+        XCTAssertEqual(plan.daysLeft, 1)
+        XCTAssertEqual(plan.lessonsPerDay, 0)
+        try engine.setPrefs(StudyPrefs(reviewFrom: todayStart.addingTimeInterval(2 * 86400)))
+        let plan2 = try XCTUnwrap(engine.dailyPlan())
+        XCTAssertEqual(plan2.daysLeft, 2)
+        XCTAssertEqual(plan2.lessonsPerDay, 2)
+        XCTAssertThrowsError(try engine.setPrefs(StudyPrefs(reviewFrom: todayStart.addingTimeInterval(30 * 86400))))
+    }
+
     func testLessonReport() throws {
         try start()
         engine.reportPage(lessonKey: "read/r1", index: 0)

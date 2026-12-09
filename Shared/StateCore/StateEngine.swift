@@ -5,7 +5,16 @@ import Foundation
 public final class StateEngine {
     public private(set) var state: CoreState
     public let catalog: ContentCatalog
-    public var settings: StudySettings { catalog.settings }
+    public var settings: StudySettings {
+        var s = catalog.settings
+        if let p = state.prefs {
+            if let v = p.studyMinutes { s.studyMinutes = v }
+            if let v = p.shortBreakMinutes { s.shortBreakMinutes = v }
+            if let v = p.longBreakMinutes { s.longBreakMinutes = v }
+            if let v = p.longBreakEvery { s.longBreakEvery = v }
+        }
+        return s
+    }
     public let clock: StudyClock
     /// الوقت الفعّال بعد حماية الساعة (آخر tick).
     public private(set) var now: Date
@@ -739,6 +748,35 @@ public final class StateEngine {
             guard DailyGoal.range(goal.kind).contains(goal.target) else { throw EngineError.notAllowedNow }
         }
         state.dailyGoal = goal
+        save()
+    }
+
+    /// إعدادات الطالب. بدون رمز الشخص الثاني تنطبق حدود الطالب، ومعه حدود أوسع.
+    public func setPrefs(_ prefs: StudyPrefs, token: String? = nil) throws {
+        var guardian = false
+        if let token { _ = try check(token); guardian = true }
+        let lim = guardian ? StudyPrefs.guardianLimits : StudyPrefs.studentLimits
+        // القيم اللي ما تغيرت عن المحفوظة تنقبل حتى لو الشخص الثاني حطها برا حدود الطالب.
+        let old = state.prefs ?? StudyPrefs()
+        func ok<T: Comparable>(_ v: T?, _ was: T?, _ r: ClosedRange<T>) -> Bool { v == nil || v == was || r.contains(v!) }
+        guard ok(prefs.studyMinutes, old.studyMinutes, lim.study),
+              ok(prefs.shortBreakMinutes, old.shortBreakMinutes, lim.shortBreak),
+              ok(prefs.longBreakMinutes, old.longBreakMinutes, lim.longBreak),
+              ok(prefs.longBreakEvery, old.longBreakEvery, lim.longEvery) else { throw EngineError.notAllowedNow }
+        let off = Array(Set(prefs.offWeekdays ?? [])).filter { (1...7).contains($0) }.sorted()
+        if off.count > lim.maxOffDays && off != (old.offWeekdays ?? []).sorted() { throw EngineError.notAllowedNow }
+        if let r = prefs.reviewFrom, let p = state.period {
+            guard r > p.start, r <= p.deadline else { throw EngineError.notAllowedNow }
+        }
+        var next = prefs
+        next.offWeekdays = off.isEmpty ? nil : off
+        state.prefs = next
+        // خطة اليوم تتحدث مع الإعدادات الجديدة.
+        if let plan = dailyPlan() {
+            var t = state.planTargetByDay ?? [:]
+            t[state.dayKey] = plan.lessonsPerDay
+            state.planTargetByDay = t
+        }
         save()
     }
 

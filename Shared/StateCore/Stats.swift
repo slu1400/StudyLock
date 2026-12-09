@@ -203,6 +203,12 @@ public struct DailyPlan: Hashable, Sendable {
     public var doneToday: Int
     /// الدروس المقترحة لباقي اليوم، بالترتيب.
     public var today: [String]
+    /// اليوم يوم راحة (ما عليه دروس جديدة).
+    public var isOffDay: Bool = false
+    /// بدأت فترة المراجعة.
+    public var reviewing: Bool = false
+    /// آخر يوم للدروس الجديدة (قبل المراجعة أو موعد النهاية).
+    public var lessonsEnd: Date? = nil
 }
 
 public enum LessonRating: String, Hashable, Sendable { case thorough, good, quick, notStarted }
@@ -316,8 +322,23 @@ extension StateEngine {
         let doneToday = state.completionsByDay[state.dayKey] ?? 0
         let tz = p.timeZone
         let todayStart = DayMath.nextDayStart(after: now, timeZone: tz, dayStart: settings.dayStartOffsetSeconds).addingTimeInterval(-86400)
-        let daysLeft = max(1, Int(ceil(p.deadline.timeIntervalSince(todayStart) / 86400)))
-        let perDay = Int(ceil(Double(remainingKeys.count + doneToday) / Double(daysLeft)))
+        let prefs = state.prefs ?? StudyPrefs()
+        let end = min(p.deadline, prefs.reviewFrom ?? p.deadline)
+        let reviewing = prefs.reviewFrom.map { now >= $0 } ?? false
+        let off = Set(prefs.offWeekdays ?? [])
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz
+        func isOff(_ dayStart: Date) -> Bool { off.contains(cal.component(.weekday, from: dayStart.addingTimeInterval(12 * 3600))) }
+        let todayOff = !reviewing && isOff(todayStart)
+        // أيام المذاكرة الباقية (بدون أيام الراحة)، واليوم منها لو مو راحة.
+        var studyDays = 0
+        var d = todayStart
+        while d < end && studyDays < 400 {
+            if !isOff(d) { studyDays += 1 }
+            d = d.addingTimeInterval(86400)
+        }
+        let daysLeft = reviewing ? 1 : max(1, studyDays)
+        let perDay = todayOff ? 0 : Int(ceil(Double(remainingKeys.count + doneToday) / Double(daysLeft)))
         let leftToday = max(0, min(remainingKeys.count, perDay - doneToday))
         var picks: [String] = []
         if leftToday > 0 {
@@ -347,7 +368,8 @@ extension StateEngine {
                 picks.append(k)
             }
         }
-        return DailyPlan(lessonsPerDay: perDay, daysLeft: daysLeft, remaining: remainingKeys.count, doneToday: doneToday, today: picks)
+        return DailyPlan(lessonsPerDay: perDay, daysLeft: daysLeft, remaining: remainingKeys.count, doneToday: doneToday, today: picks,
+                         isOffDay: todayOff, reviewing: reviewing, lessonsEnd: end)
     }
 
     /// تقييم الدرس: الوقت فيه والصفحات المقروءة.

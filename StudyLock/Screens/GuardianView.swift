@@ -464,7 +464,7 @@ struct UpdatesPanel: View {
                     }
                 }
             } else {
-                button("تحقق الحين", primary: true) { status = model.core?.checkForUpdates() }
+                Text("زر «تحقق من التحديث» في الإعدادات (الترس تحت الشريط الجانبي).").mojText(13, .regular, Moj.muted)
                 button("غيّر رمز GitHub", primary: false) { editingToken = true }
             }
         }

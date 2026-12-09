@@ -240,6 +240,7 @@ struct Toolbar: View {
                 Segmented(options: [(AppModel.StudyMode.pdf, "المنهج"), (.web, "الشروحات")],
                           selection: Binding(get: { model.mode }, set: { model.mode = $0 }), useTint: true)
                     .fixedSize()
+                    .id(tint.solidHex)
             }
             HStack(spacing: 8) {
                 IconButton(icon: "lock", label: "لوحة الشخص الثاني") {

@@ -427,16 +427,16 @@ enum FloatTool: String, CaseIterable, Identifiable {
         switch self { case .calculator: return "plus.forwardslash.minus"; case .notes: return "note.text"; case .formulas: return "function"; case .music: return "music.note" }
     }
     var minSize: CGSize {
-        switch self { case .calculator: return CGSize(width: 280, height: 400); case .notes: return CGSize(width: 300, height: 320)
+        switch self { case .calculator: return CGSize(width: 280, height: 500); case .notes: return CGSize(width: 300, height: 320)
         case .formulas: return CGSize(width: 300, height: 320); case .music: return CGSize(width: 300, height: 220) }
     }
 
     /// المكان الافتراضي (من فوق يسار طبقة الأدوات).
     static let defaults: [FloatTool: FloatState] = [
-        .calculator: FloatState(origin: CGPoint(x: 40, y: 96), size: CGSize(width: 300, height: 440)),
+        .calculator: FloatState(origin: CGPoint(x: 40, y: 96), size: CGSize(width: 300, height: 540)),
         .notes: FloatState(origin: CGPoint(x: 360, y: 96), size: CGSize(width: 420, height: 520)),
         .formulas: FloatState(origin: CGPoint(x: 40, y: 96), size: CGSize(width: 360, height: 520)),
-        .music: FloatState(origin: CGPoint(x: 40, y: 560), size: CGSize(width: 340, height: 260)),
+        .music: FloatState(origin: CGPoint(x: 800, y: 96), size: CGSize(width: 340, height: 360)),
     ]
 }
 
@@ -629,7 +629,7 @@ struct NotesPanel: View {
                 HStack(spacing: 2) {
                     PillButton(title: "كتابة", on: tab == 0) { tab = 0 }
                     PillButton(title: "رسم", on: tab == 1) { tab = 1 }
-                    PillButton(title: "لقطات (\(AR.n(shots.count)))", on: tab == 2) { tab = 2 }
+                    PillButton(title: shots.isEmpty ? "لقطات" : "لقطات \(AR.n(shots.count))", on: tab == 2) { tab = 2 }
                 }
                 .padding(3)
                 .background(Capsule().fill(Moj.surfaceSoft))
@@ -975,7 +975,7 @@ struct MusicPanel: View {
             if music.tracks.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "music.note.list").font(.system(size: 28)).foregroundStyle(Moj.muted)
-                    Text("ما فيه موسيقى. تنضاف قبل القفل من آخر خطوة في الإعداد.").mojText(14, .regular, Moj.muted).multilineTextAlignment(.center)
+                    Text("ما فيه موسيقى. تنضاف قبل القفل من خطوة «المراجعة» في الإعداد.").mojText(14, .regular, Moj.muted).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

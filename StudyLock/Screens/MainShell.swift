@@ -361,6 +361,7 @@ struct BreakCapsule: View {
         let lastMinute = !idle && !testing && remaining > 0 && remaining <= 60
         let (title, value): (String, String) = {
             if testing { return ("البريك", "بعد التسليم") }
+            if model.state.studyPaused == true { return ("العداد متوقف", "وقفت مذاكرة") }
             if idle { return ("العداد متوقف", "ما فيه نشاط") }
             return (model.core?.nextBreakIsLong == true ? "البريك الطويل بعد" : "البريك بعد", AR.clock(remaining))
         }()

@@ -14,7 +14,6 @@ struct SubjectView: View {
                     .frame(width: 260)
                     .background(Moj.surfaceSoft)
                     .overlay(alignment: .trailing) { Rectangle().fill(Moj.line).frame(width: 1) }
-                    .transition(.move(edge: .leading).combined(with: .opacity))
             }
             Group {
                 if let key, let ref = model.catalog?.lesson(key: key) {
@@ -30,7 +29,6 @@ struct SubjectView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .environment(\.mojTint, SubjectStyle.tint(subject.id))
-        .animation(Motion.out(0.5), value: model.reading)
     }
 }
 

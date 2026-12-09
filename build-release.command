@@ -6,8 +6,14 @@ cd "$(dirname "$0")"
 echo "١) المحتوى وفصل الإجابات"
 python3 Tools/ContentBuilder.py
 echo "٢) البناء (Release)"
-xcodebuild -project StudyLock.xcodeproj -scheme StudyLock -configuration Release \
-  -derivedDataPath Build/DerivedData CODE_SIGN_IDENTITY=- build | tail -n 5
+mkdir -p Build
+if ! xcodebuild -project StudyLock.xcodeproj -scheme StudyLock -configuration Release \
+  -destination 'generic/platform=macOS' -derivedDataPath Build/DerivedData CODE_SIGN_IDENTITY=- build > Build/xcodebuild.log 2>&1; then
+  grep -E "error:" Build/xcodebuild.log | sort -u | head -100
+  echo "البناء فشل. السجل كامل في Build/xcodebuild.log"
+  exit 1
+fi
+tail -n 2 Build/xcodebuild.log
 APP="Build/DerivedData/Build/Products/Release/StudyLock.app"
 echo "٣) فحص نسخة الإصدار"
 if LC_ALL=C grep -a -q -e "devAddStudySeconds" -e "أدوات التطوير" "$APP/Contents/MacOS/StudyLock"; then

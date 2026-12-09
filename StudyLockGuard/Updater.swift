@@ -15,6 +15,8 @@ import Darwin
 struct UpdateSettings: Codable {
     var token: String
     var repo: String?
+    /// للتجربة بس (CI): إصدار غير «latest».
+    var tag: String?
 }
 
 struct UpdateManifest: Codable {
@@ -154,7 +156,7 @@ final class Updater: NSObject, URLSessionTaskDelegate {
         defer { setStatus { $0.checking = false; $0.lastCheck = Date() } }
         do {
             let repo = settings.repo ?? Self.defaultRepo
-            let assets = try releaseAssets(repo: repo, token: settings.token)
+            let assets = try releaseAssets(repo: repo, tag: settings.tag ?? Self.releaseTag, token: settings.token)
             guard let manifestAsset = assets.first(where: { $0.name == Self.manifestName }) else {
                 setStatus { $0.message = "الإصدار على GitHub ما فيه ملف التحديث بعد. بيحاول بعد شوي." }
                 retryLater(Self.retryInterval)
@@ -206,8 +208,8 @@ final class Updater: NSObject, URLSessionTaskDelegate {
         return r
     }
 
-    private func releaseAssets(repo: String, token: String) throws -> [Asset] {
-        let url = URL(string: "https://api.github.com/repos/\(repo)/releases/tags/\(Self.releaseTag)")!
+    private func releaseAssets(repo: String, tag: String, token: String) throws -> [Asset] {
+        let url = URL(string: "https://api.github.com/repos/\(repo)/releases/tags/\(tag)")!
         let (data, code) = try fetch(apiRequest(url, token: token, accept: "application/vnd.github+json"))
         switch code {
         case 200: break

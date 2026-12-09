@@ -276,7 +276,8 @@
             }
           ]
         }
-      ]
+      ],
+      "explanationsURL": "https://yellowqt.com"
     },
     {
       "id": "biology",
@@ -1440,7 +1441,8 @@
             }
           ]
         }
-      ]
+      ],
+      "explanationsURL": "https://yellowqt.com"
     },
     {
       "id": "skills",
@@ -1499,7 +1501,8 @@
     "chatgpt.com",
     "openai.com",
     "auth.openai.com",
-    "auth0.com"
+    "auth0.com",
+    "yellowqt.com"
   ],
   "resourceDomains": [
     "oaistatic.com",
@@ -1523,6 +1526,7 @@
     "apple.com",
     "appleid.apple.com",
     "cdn.auth0.com",
-    "workos.com"
+    "workos.com",
+    "yellowqt.com"
   ]
 }

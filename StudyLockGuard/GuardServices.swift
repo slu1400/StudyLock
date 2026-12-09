@@ -232,7 +232,7 @@ final class AppWatchdog {
     }
 
     func check(phase: Phase) {
-        guard phase != .finished, consoleUID == config.studentUID, !appRunning, Date() >= nextAllowed else { return }
+        guard phase != .finished, phase != .setup, consoleUID == config.studentUID, !appRunning, Date() >= nextAllowed else { return }
         launches = launches.filter { Date().timeIntervalSince($0) < 300 }
         launches.append(Date())
         if launches.count >= 3 {

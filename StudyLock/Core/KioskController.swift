@@ -58,6 +58,7 @@ final class KioskController {
     private var desiredMode: Mode {
         if model.core == nil { return model.kioskBypassed ? .normal : .locked }
         // الحارس ما يرد وقت القفل = يبقى مقفل.
+        if model.core?.mode == .remote, !GuardInstaller.isInstalled { return .normal }
         if model.core?.guardLost == true, model.state.phase != .setup, model.state.phase != .finished, !model.kioskBypassed { return .locked }
         if model.kioskBypassed { return .normal }
         let phase = model.state.phase

@@ -1,5 +1,5 @@
 #!/bin/bash
-# تثبيت موج (StudyLock) والحارس. شغّله من حساب المدير، مو حساب الطالب.
+# تثبيت موج (StudyLock) والحارس. يشتغل على نفس حسابك أو على حساب ثاني.
 # يحتاج كلمة سر المدير. ما يحتاج اشتراك Apple Developer.
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -21,51 +21,17 @@ fi
 [ -x "$APP/Contents/MacOS/StudyLockGuard" ] || { echo "الحارس مو داخل التطبيق. ابن نسخة الإصدار (build-release.command)."; exit 1; }
 [ -f "$PACK" ] || { echo "ملف الإجابات ناقص: $PACK"; exit 1; }
 
-say "٢) حساب الطالب"
-echo "الحسابات الموجودة:"; dscl . list /Users UniqueID | awk '$2 >= 501 {print "  " $1}'
-read -r -p "اسم حساب الطالب المختصر (short name): " STUDENT
-STUDENT_UID=$(id -u "$STUDENT" 2>/dev/null) || { echo "الحساب $STUDENT مو موجود. سوّه من إعدادات النظام ← المستخدمون والمجموعات كحساب عادي (Standard)."; exit 1; }
-if dseditgroup -o checkmember -m "$STUDENT" admin 2>/dev/null | grep -q "^yes"; then
-  echo "تحذير: حساب الطالب مدير (Admin). لازم يكون حساب عادي، وإلا يقدر يوقف الحارس."
-  ask "تكمّل؟" || exit 1
-fi
-if [ "$(id -un)" = "$STUDENT" ]; then echo "شغّل السكربت من حساب المدير، مو حساب الطالب."; exit 1; fi
+say "٢) الحساب اللي يتقفل"
+ME="$(id -un)"
+echo "الافتراضي: نفس حسابك ($ME). لو تبي حساب ثاني اكتب اسمه المختصر."
+read -r -p "اسم الحساب [$ME]: " STUDENT
+STUDENT="${STUDENT:-$ME}"
+id -u "$STUDENT" >/dev/null 2>&1 || { echo "الحساب $STUDENT مو موجود."; exit 1; }
 
 sudo -v
 say "٣) تثبيت الحارس"
-sudo xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
-# التطبيق ملك root: الطالب ما يقدر يعدله ولا يحذفه.
-sudo chown -R root:wheel "$APP"
-sudo chmod -R go-w "$APP"
-sudo mkdir -p "$SUP"
-sudo cp "$APP/Contents/MacOS/StudyLockGuard" "$SUP/StudyLockGuard"
-sudo cp "$PACK" "$SUP/StudyLock-Answers.pack"
-printf '{"studentUser":"%s","studentUID":%s,"appPath":"%s"}\n' "$STUDENT" "$STUDENT_UID" "$APP" | sudo tee "$SUP/config.json" >/dev/null
-sudo chown -R root:wheel "$SUP"
-sudo chmod 700 "$SUP" "$SUP/StudyLockGuard"
-sudo chmod 600 "$SUP/StudyLock-Answers.pack" "$SUP/config.json"
-
-sudo tee "$PLIST" >/dev/null <<PL
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>$SUP/StudyLockGuard</string></array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>5</integer>
-  <key>ProcessType</key><string>Interactive</string>
-</dict>
-</plist>
-PL
-sudo chown root:wheel "$PLIST"
-sudo chmod 644 "$PLIST"
-sudo launchctl bootout system "$PLIST" 2>/dev/null || true
-sudo launchctl bootstrap system "$PLIST"
-sudo launchctl enable "system/$LABEL"
-sleep 2
-if sudo launchctl print "system/$LABEL" >/dev/null 2>&1; then echo "الحارس شغال."; else echo "الحارس ما اشتغل. شوف $SUP/guard.log"; fi
+sudo /bin/bash "$APP/Contents/Resources/Installer/install-guard.sh" "$STUDENT" "$APP" "$PACK"
+echo "الحارس شغال."
 
 say "٤) تقوية الجهاز (كل خطوة تسألك)"
 if ask "أقفل حساب الضيف (Guest)؟"; then sudo sysadminctl -guestAccount off || true; fi
@@ -85,12 +51,9 @@ fi
 
 say "باقي خطوات يدوية (مرة وحدة):"
 cat <<TXT
-- احتفظ بكلمة سر حساب الطالب عندك (الشخص الثاني). الوضع الآمن يطلبها.
-- من حساب الطالب: إعدادات النظام ← شاشة القفل ← «اطلب كلمة السر بعد بداية شاشة التوقف أو السكون»: أبداً.
-- من حساب الطالب: فعّل وضع تركيز (Focus) طول الفترة، وأطفي Hot Corners.
-- ماك Intel: حط كلمة سر firmware من الريكفري.
-- احذف هذا المجلد (فيه ملف الإجابات) أو خله في حساب المدير.
-- ادخل حساب الطالب: موج يفتح لحاله. الطالب يسوي أول ٣ خطوات، وأنت الرقم السري وكود الطوارئ.
+- إعدادات النظام ← شاشة القفل ← «اطلب كلمة السر بعد بداية شاشة التوقف أو السكون»: أبداً.
+- فعّل وضع تركيز (Focus) طول الفترة، وأطفي Hot Corners.
+- افتح موج وابدأ الإعداد. الرقم السري وكود الطوارئ خلهم عند شخص تثق فيه.
 TXT
 echo
 echo "خلصنا."

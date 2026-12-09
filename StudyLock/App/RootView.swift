@@ -21,8 +21,10 @@ struct RootView: View {
     @ViewBuilder private var content: some View {
         if model.core == nil {
             ErrorScreen(message: model.loadError)
+        } else if model.core?.mode == .remote && !GuardInstaller.isInstalled {
+            GuardInstallView()
         } else if model.core?.guardLost == true {
-            ErrorScreen(message: "الحارس ما يرد. لو ما انثبت بعد، شغّل install.command من حساب المدير.")
+            ErrorScreen(message: "الحارس ما يرد. جرّب تثبيته من جديد من ملف install.command.")
         } else if model.loadError != nil && model.state.phase != .setup && model.state.phase != .finished {
             ErrorScreen(message: model.loadError)
         } else {

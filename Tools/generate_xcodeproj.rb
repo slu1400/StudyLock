@@ -37,7 +37,7 @@ app_group = project.main_group.new_group('StudyLock', 'StudyLock')
 end
 app_group.new_file('Info.plist')
 res = app_group.new_group('Resources', 'Resources')
-%w[Content Fonts Art].each do |d|
+%w[Content Fonts Art Installer].each do |d|
   next unless File.directory?(File.join(ROOT, 'StudyLock/Resources', d))
   ref = res.new_reference(d)
   ref.last_known_file_type = 'folder'

@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "01DBC61229CA927A253B44DD"
+               BlueprintIdentifier = "194ED9CC07C3709E7E29699E"
                BuildableName = "StudyLockGuard"
                BlueprintName = "StudyLockGuard"
                ReferencedContainer = "container:StudyLock.xcodeproj">

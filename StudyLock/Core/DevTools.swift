@@ -93,6 +93,11 @@ enum SnapshotRunner {
         try? p.run()
         p.waitUntilExit()
         for (i, w) in NSApp.windows.enumerated() where w.isVisible && w.frame.width > 100 {
+            let wp = Process()
+            wp.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            wp.arguments = ["-x", "-o", "-l", String(w.windowNumber), dir.appendingPathComponent("\(name)~l\(i).png").path]
+            try? wp.run()
+            wp.waitUntilExit()
             guard let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
             v.cacheDisplay(in: v.bounds, to: rep)
             if let data = rep.representation(using: .png, properties: [:]) {

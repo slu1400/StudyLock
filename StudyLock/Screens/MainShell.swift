@@ -39,7 +39,7 @@ struct MainShell: View {
                                 .transition(.opacity.combined(with: .offset(y: 10)))
                         case .subject(let id):
                             if let s = model.catalog?.subject(id: id) {
-                                SubjectView(subject: s, narrow: narrow)
+                                SubjectView(subject: s, narrow: narrow || focusing)
                                     .id(id)
                                     .transition(.opacity.combined(with: .offset(y: 10)))
                             }

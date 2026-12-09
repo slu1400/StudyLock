@@ -25,7 +25,7 @@ jobs:
         run: |
           system_profiler SPDisplaysDataType | grep -i resolution || true
           mkdir -p "$RUNNER_TEMP/shots"
-          STUDYLOCK_SNAPSHOT_DIR="$RUNNER_TEMP/shots" timeout 400 Build/DerivedData/Build/Products/Debug/StudyLock.app/Contents/MacOS/StudyLock || true
+          STUDYLOCK_SNAPSHOT_DIR="$RUNNER_TEMP/shots" perl -e 'alarm shift; exec @ARGV' 400 Build/DerivedData/Build/Products/Debug/StudyLock.app/Contents/MacOS/StudyLock || true
           ls -la "$RUNNER_TEMP/shots"
           cd "$RUNNER_TEMP" && zip -qr snapshots-${GITHUB_SHA::7}.zip shots
       - name: Publish snapshots

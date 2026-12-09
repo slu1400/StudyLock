@@ -33,6 +33,24 @@ say "٣) تثبيت الحارس"
 sudo /bin/bash "$APP/Contents/Resources/Installer/install-guard.sh" "$STUDENT" "$APP" "$PACK"
 echo "الحارس شغال."
 
+say "٣ب) التحديث التلقائي"
+if sudo test -f "$SUP/update.json"; then
+  echo "رمز GitHub محفوظ من قبل. التطبيق يتحدث تلقائياً."
+else
+  echo "عشان موج يحدّث نفسه، يحتاج رمز GitHub (Fine-grained) على مستودع StudyLock بصلاحية Contents: Read بس."
+  echo "تسويه من: github.com/settings/personal-access-tokens/new  (تقدر تتخطى وتضيفه بعدين من لوحة الشخص الثاني ← التحديثات)"
+  read -r -s -p "الرمز (Enter للتخطي): " GH_TOKEN; echo
+  if [ -n "$GH_TOKEN" ]; then
+    umask 077
+    TMP=$(mktemp)
+    printf '{"token":"%s"}\n' "$GH_TOKEN" > "$TMP"
+    sudo install -o root -g wheel -m 600 "$TMP" "$SUP/update.json"
+    rm -f "$TMP"
+    unset GH_TOKEN
+    echo "انحفظ. الحارس يتحقق من التحديثات كل ٦ ساعات."
+  fi
+fi
+
 say "٤) تقوية الجهاز (كل خطوة تسألك)"
 if ask "أقفل حساب الضيف (Guest)؟"; then sudo sysadminctl -guestAccount off || true; fi
 if ask "أقفل تبديل المستخدمين السريع؟"; then sudo defaults write /Library/Preferences/.GlobalPreferences MultipleSessionEnabled -bool false; fi

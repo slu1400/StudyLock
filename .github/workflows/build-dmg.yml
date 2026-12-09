@@ -19,11 +19,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StudyLock-dmg
-          path: Dist/StudyLock.dmg
+          path: |
+            Dist/StudyLock.dmg
+            Dist/StudyLock-update.zip
+            Dist/StudyLock-version.json
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest Dist/StudyLock.dmg --title "StudyLock (آخر نسخة)" --notes "ملف التثبيت الجاهز للماك."
+          V=$(python3 -c 'import json;print(json.load(open("Dist/StudyLock-version.json"))["version"])')
+          # ملف النسخة آخر شي: التطبيق المثبت ما يشوف النسخة الجديدة إلا بعد ما يكتمل رفع ملف التحديث.
+          gh release create latest Dist/StudyLock.dmg Dist/StudyLock-update.zip --title "StudyLock $V (آخر نسخة)" \
+            --notes "ملف التثبيت الجاهز للماك. النسخة $V. التطبيق المثبت يتحدث تلقائياً من هذا الإصدار."
+          gh release upload latest Dist/StudyLock-version.json

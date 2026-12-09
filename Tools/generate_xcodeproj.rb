@@ -58,6 +58,9 @@ common = {
   'MACOSX_DEPLOYMENT_TARGET' => '14.0',
   'CODE_SIGN_IDENTITY' => '-',
   'CODE_SIGN_STYLE' => 'Manual',
+  # رقم البناء: build-release.command يمرره من CI (رقم التشغيل)، والتحديث التلقائي يقارن فيه.
+  'CURRENT_PROJECT_VERSION' => '0',
+  'MARKETING_VERSION' => '1.0',
   'DEVELOPMENT_TEAM' => '',
   'ENABLE_HARDENED_RUNTIME' => 'NO',
   'ENABLE_USER_SCRIPT_SANDBOXING' => 'NO',

@@ -32,6 +32,10 @@ public enum GuardRequest: Codable, Sendable {
     case setQuestionExcluded(token: String, reportId: String, excluded: Bool)
     case correctAnswer(key: String)
     case newPeriod
+    /// التحديث التلقائي: الحالة، والتحقق الحين، وحفظ رمز GitHub (يحتاج جلسة الشخص الثاني).
+    case updateStatus
+    case checkForUpdates
+    case setUpdateToken(token: String, githubToken: String)
 }
 
 public enum GuardPayload: Codable, Sendable {
@@ -42,6 +46,26 @@ public enum GuardPayload: Codable, Sendable {
     case secret(secret: String, url: String)
     case bool(Bool)
     case answer(AnswerEntry?)
+    case update(UpdateStatus)
+}
+
+/// حالة التحديث التلقائي كما يشوفها الحارس.
+public struct UpdateStatus: Codable, Sendable, Equatable {
+    public var installedVersion: String
+    public var installedBuild: Int
+    public var latestBuild: Int?
+    /// فيه رمز GitHub محفوظ عند الحارس.
+    public var enabled: Bool
+    public var checking: Bool
+    /// نسخة جديدة نزلت وتنتظر وقت مناسب (مثلاً نهاية الاختبار).
+    public var waiting: Bool
+    public var lastCheck: Date?
+    public var message: String
+    public init(installedVersion: String, installedBuild: Int, latestBuild: Int? = nil, enabled: Bool,
+                checking: Bool = false, waiting: Bool = false, lastCheck: Date? = nil, message: String) {
+        self.installedVersion = installedVersion; self.installedBuild = installedBuild; self.latestBuild = latestBuild
+        self.enabled = enabled; self.checking = checking; self.waiting = waiting; self.lastCheck = lastCheck; self.message = message
+    }
 }
 
 public struct GuardResponse: Codable, Sendable {
@@ -64,6 +88,9 @@ public enum GuardPaths {
     public static var stateDir: URL { supportDir.appendingPathComponent("state", isDirectory: true) }
     public static var quarantineDir: URL { supportDir.appendingPathComponent("quarantine", isDirectory: true) }
     public static var logFile: URL { supportDir.appendingPathComponent("guard.log") }
+    /// رمز GitHub للتحديث (root، 600). الطالب ما يقدر يقراه.
+    public static var updateSettings: URL { supportDir.appendingPathComponent("update.json") }
+    public static var updatesDir: URL { supportDir.appendingPathComponent("updates", isDirectory: true) }
 }
 
 public struct GuardConfig: Codable, Sendable {

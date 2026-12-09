@@ -214,6 +214,32 @@ final class GuardClient {
         if mode == .local { try engine.newPeriod() } else { try send(.newPeriod) }
     }
 
+    // MARK: - التحديث التلقائي (الحارس هو اللي يحدّث)
+
+    func updateStatus() -> UpdateStatus {
+        if mode == .remote, case .update(let s)? = try? send(.updateStatus) { return s }
+        return localUpdateStatus
+    }
+
+    func checkForUpdates() -> UpdateStatus {
+        if mode == .remote, case .update(let s)? = try? send(.checkForUpdates) { return s }
+        return localUpdateStatus
+    }
+
+    func setUpdateToken(token: String, githubToken: String) throws -> UpdateStatus {
+        guard mode == .remote else { return localUpdateStatus }
+        guard case .update(let s) = try send(.setUpdateToken(token: token, githubToken: githubToken)) else { throw EngineError.notAllowedNow }
+        return s
+    }
+
+    private var localUpdateStatus: UpdateStatus {
+        let info = Bundle.main.infoDictionary
+        return UpdateStatus(installedVersion: info?["CFBundleShortVersionString"] as? String ?? "؟",
+                            installedBuild: Int(info?["CFBundleVersion"] as? String ?? "") ?? 0,
+                            enabled: false,
+                            message: mode == .local ? "نسخة التطوير ما تتحدث تلقائياً." : "الحارس ما رد.")
+    }
+
     // MARK: - نسخة التطوير بس (محلي)
 
     #if DEBUG

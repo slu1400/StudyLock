@@ -6,6 +6,12 @@ import SystemConfiguration
 // يمسك الحالة والعدادات والرقم السري وكود الطوارئ والإجابات، ويرجّع التطبيق لو انسكّر،
 // وينهي البرامج الغريبة وقت القفل. التطبيق مجرد واجهة.
 
+// فحص من التحديث التلقائي: الحارس الجديد يشتغل؟ (قبل أي شي ثاني)
+if CommandLine.arguments.contains("--version") {
+    print("StudyLockGuard ok")
+    exit(0)
+}
+
 let log = GuardLog()
 log.write("الحارس بدأ (pid \(getpid()))")
 
@@ -29,6 +35,7 @@ let contentRoot = URL(fileURLWithPath: config.appPath).appendingPathComponent("C
 let catalog: ContentCatalog
 do { catalog = try ContentFiles.loadCatalog(root: contentRoot) } catch {
     log.write("ملف المحتوى ما انقرا: \(error)")
+    if Updater.rollbackIfPending(appPath: config.appPath, log: log) { sleep(1); exit(1) }
     sleep(30)
     exit(1)
 }
@@ -51,6 +58,9 @@ let engine = StateEngine(catalog: catalog, answers: answers, clock: SystemClock(
 let engineQueue = DispatchQueue(label: "studylock.engine")
 let enforcer = SessionEnforcer(config: config, log: log)
 let watchdog = AppWatchdog(config: config, log: log)
+let updater = Updater(config: config, log: log, engineQueue: engineQueue,
+                      isSafeToApply: { engine.state.activeTest == nil && engine.state.phase != .testing },
+                      prepareExit: { engine.save() })
 
 // MARK: - السوكت
 
@@ -101,6 +111,12 @@ func handle(_ data: Data) -> Data {
         case .setQuestionExcluded(let t, let r, let e): try engine.setQuestionExcluded(token: t, reportId: r, excluded: e); return respond()
         case .correctAnswer(let k): return respond(.answer(engine.correctAnswer(forKey: k)))
         case .newPeriod: try engine.newPeriod(); return respond()
+        case .updateStatus: return respond(.update(updater.status))
+        case .checkForUpdates: updater.checkSoon(); return respond(.update(updater.status))
+        case .setUpdateToken(let t, let g):
+            guard engine.isSessionValid(t) else { return respond(error: .unauthorized) }
+            try updater.saveToken(g)
+            return respond(.update(updater.status))
         }
     } catch let e as EngineError {
         return respond(error: e)
@@ -111,9 +127,14 @@ func handle(_ data: Data) -> Data {
 
 do { try server.start() } catch {
     log.write("السوكت ما اشتغل: \(error)")
+    if Updater.rollbackIfPending(appPath: config.appPath, log: log) { sleep(1); exit(1) }
     sleep(10)
     exit(1)
 }
+
+// السوكت اشتغل: لو هذا أول تشغيل بعد تحديث، التحديث نجح.
+Updater.finishPendingUpdate(log: log)
+updater.start()
 
 // MARK: - كل ثانية
 

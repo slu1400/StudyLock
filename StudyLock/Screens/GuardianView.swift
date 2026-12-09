@@ -6,7 +6,7 @@ struct GuardianView: View {
     var startWithCode = false
     var onClose: (() -> Void)? = nil
     @State private var screen: Screen = .pin
-    enum Screen { case pin, code, actions, pauseCustom, changePin, changedPin, endConfirm1, endConfirm2, reports }
+    enum Screen { case pin, code, actions, pauseCustom, changePin, changedPin, endConfirm1, endConfirm2, reports, updates }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -21,11 +21,12 @@ struct GuardianView: View {
                 case .endConfirm1: endConfirm1
                 case .endConfirm2: EndConfirm2 { endPeriod() }
                 case .reports: ReportsList()
+                case .updates: UpdatesPanel()
                 }
             }
             .transition(.opacity)
             HStack(spacing: 18) {
-                if [.code, .pauseCustom, .changePin, .endConfirm1, .endConfirm2, .reports].contains(screen) {
+                if [.code, .pauseCustom, .changePin, .endConfirm1, .endConfirm2, .reports, .updates].contains(screen) {
                     Button { back() } label: { Text("رجوع").mojText(14, .regular, Moj.muted).padding(6).contentShape(Rectangle()) }
                         .buttonStyle(.plain)
                 }
@@ -62,7 +63,7 @@ struct GuardianView: View {
     private func back() {
         switch screen {
         case .code: screen = .pin
-        case .pauseCustom, .changePin, .endConfirm1, .reports: screen = .actions
+        case .pauseCustom, .changePin, .endConfirm1, .reports, .updates: screen = .actions
         case .endConfirm2: screen = .endConfirm1
         default: break
         }
@@ -144,6 +145,7 @@ struct GuardianView: View {
             if !model.state.reports.isEmpty {
                 tile("الأسئلة المبلّغ عنها (\(AR.n(model.state.reports.count)))") { screen = .reports }
             }
+            tile("التحديثات") { screen = .updates }
             tile("إلغاء الفترة نهائياً", fill: Moj.dangerBg, color: Moj.danger, stroke: Moj.dangerLine) { screen = .endConfirm1 }
         }
     }
@@ -414,5 +416,88 @@ struct ReportsList: View {
             }
             .frame(maxHeight: 420)
         }
+    }
+}
+
+/// التحديث التلقائي: النسخة الحالية، وحالة التحقق، ورمز GitHub (يحفظه الحارس في مجلد root).
+struct UpdatesPanel: View {
+    @Environment(AppModel.self) private var model
+    @State private var status: UpdateStatus?
+    @State private var token = ""
+    @State private var editingToken = false
+    @State private var saveFailed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("التحديثات").mojDisplay(24, .bold).frame(maxWidth: .infinity)
+            if let s = status {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("النسخة المثبتة: \(s.installedVersion) (\(s.installedBuild))").mojText(14.5, .regular, Moj.ink)
+                    if let latest = s.latestBuild, latest > s.installedBuild {
+                        Text("آخر نسخة على GitHub: \(latest)").mojText(14, .regular, Moj.inkSecondary)
+                    }
+                    Text(s.checking ? "جاري التحقق…" : s.message)
+                        .mojText(14, .regular, s.enabled ? Moj.inkSecondary : Moj.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let last = s.lastCheck {
+                        Text("آخر تحقق: \(AR.time(last, tz: .current))").mojText(13, .regular, Moj.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.background))
+            }
+            if editingToken || status?.enabled == false {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("رمز GitHub (Fine-grained، على مستودع StudyLock، صلاحية Contents: Read بس). ينحفظ عند الحارس والطالب ما يقدر يقراه.")
+                        .mojText(13, .regular, Moj.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    SecureField("github_pat_…", text: $token)
+                        .textFieldStyle(.roundedBorder)
+                        .environment(\.layoutDirection, .leftToRight)
+                    button("حفظ الرمز", primary: true) { saveToken() }
+                        .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if saveFailed {
+                        Text("ما انحفظ. افتح اللوحة من جديد وجرّب.").mojText(13, .regular, Moj.danger)
+                    }
+                }
+            } else {
+                button("تحقق الحين", primary: true) { status = model.core?.checkForUpdates() }
+                button("غيّر رمز GitHub", primary: false) { editingToken = true }
+            }
+        }
+        .task {
+            refresh()
+            // يحدّث الحالة وقت التحقق والتنزيل.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                refresh()
+            }
+        }
+    }
+
+    private func refresh() { status = model.core?.updateStatus() }
+
+    private func saveToken() {
+        saveFailed = false
+        var result: UpdateStatus?
+        let value = token
+        if model.guardianDo({ result = try $0.setUpdateToken(token: $1, githubToken: value) }) {
+            token = ""
+            editingToken = false
+            if let result { status = result }
+        } else {
+            saveFailed = true
+        }
+    }
+
+    private func button(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(MojFont.text(14.5)).foregroundStyle(primary ? Moj.onPrimary : Moj.ink)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(primary ? Moj.primary : Moj.background))
+                .contentShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
     }
 }

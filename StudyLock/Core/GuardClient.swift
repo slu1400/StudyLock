@@ -50,7 +50,7 @@ final class GuardClient {
         }
     }
 
-    /// يرجع true لو الحارس ما رد أكثر من ١٠ ثواني.
+    /// يرجع true لو الحارس ما رد أكثر من 10 ثواني.
     var guardLost: Bool { mode == .remote && Date().timeIntervalSince(lastContact) > 10 }
 
     // MARK: - كل ثانية

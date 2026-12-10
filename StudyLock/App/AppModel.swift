@@ -45,6 +45,7 @@ final class AppModel {
     // التنقل
     var tab: Tab = .today
     var lessonBySubject: [String: String] = [:]
+    var lastLessonKey: String?
     var mode: StudyMode = .pdf
     var reading = false
     /// الأدوات العائمة (الحاسبة والملاحظات والقوانين والموسيقى): تتحرك وتتصغر لأيقونة وتبقى فوق كل شي.
@@ -380,6 +381,16 @@ final class AppModel {
         return lessons(of: subject).first.flatMap { u in u.1.first.map { LessonKey.make(subject.id, $0.id) } }
     }
 
+    /// الدرس اللي تعرضه الشاشات الثانية: درس المادة المفتوحة، أو آخر درس فتحته، أو المقترح.
+    var displayLesson: LessonRef? {
+        guard let catalog else { return nil }
+        if case .subject(let sid) = tab, let s = catalog.subject(id: sid), let k = currentLessonKey(subject: s) {
+            return catalog.lesson(key: k)
+        }
+        if let k = lastLessonKey ?? core?.suggestedLesson() { return catalog.lesson(key: k) }
+        return nil
+    }
+
     func progress(_ key: String) -> LessonProgress { state.progress[key] ?? LessonProgress() }
 
     func subjectFraction(_ s: Subject) -> Double {
@@ -412,7 +423,9 @@ final class AppModel {
 
     func open(lessonKey: String) {
         let sid = LessonKey.subjectId(lessonKey)
+        closeFlyout()
         lessonBySubject[sid] = lessonKey
+        lastLessonKey = lessonKey
         select(tab: .subject(sid))
         markTransition()
     }
@@ -423,6 +436,55 @@ final class AppModel {
     var streak: Int { _ = tickCount; return core?.studyStreak() ?? 0 }
 
     var settingsOpen = false
+
+    // MARK: لوحة دروس المادة (تطلع جنب الشريط الجانبي)
+
+    var flyoutSubject: String?
+    /// انفتحت بضغطة (تبقى لين تختار درس أو تضغط برا)، مو بمرور الماوس.
+    var flyoutPinned = false
+    @ObservationIgnored private var flyoutHovered = false
+    @ObservationIgnored private var rowHovered: String?
+    @ObservationIgnored private var flyoutCloseTask: Task<Void, Never>?
+
+    func hoverSubject(_ id: String, _ inside: Bool) {
+        if inside {
+            rowHovered = id
+            flyoutCloseTask?.cancel()
+            if flyoutSubject != id {
+                flyoutPinned = false
+                // مرور سريع ما يفتحها: ننتظر شوي.
+                flyoutCloseTask = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(140))
+                    guard !Task.isCancelled, self.rowHovered == id else { return }
+                    self.flyoutSubject = id
+                }
+            }
+        } else {
+            if rowHovered == id { rowHovered = nil }
+            scheduleFlyoutClose()
+        }
+    }
+
+    func hoverFlyout(_ inside: Bool) {
+        flyoutHovered = inside
+        if inside { flyoutCloseTask?.cancel() } else { scheduleFlyoutClose() }
+    }
+
+    private func scheduleFlyoutClose() {
+        guard !flyoutPinned else { return }
+        flyoutCloseTask?.cancel()
+        flyoutCloseTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled, !self.flyoutHovered, self.rowHovered == nil, !self.flyoutPinned else { return }
+            self.flyoutSubject = nil
+        }
+    }
+
+    func closeFlyout() {
+        flyoutCloseTask?.cancel()
+        flyoutPinned = false
+        flyoutSubject = nil
+    }
     /// الإعدادات منفتحة من لوحة الشخص الثاني (البريك وأيام الراحة والمراجعة).
     var settingsGuardian = false
 

@@ -57,7 +57,7 @@ struct LessonSidebar: View {
             HStack(spacing: 14) {
                 ZStack {
                     WaterTank(fraction: max(fraction, 0.04), cornerRadius: 18)
-                    CountUp(target: fraction * 100, suffix: "٪").font(MojFont.display(20, .semibold))
+                    CountUp(target: fraction * 100, suffix: "%").font(MojFont.display(20, .semibold))
                         .foregroundStyle(fraction >= 0.5 ? Color.white : tint.text)
                 }
                 .frame(width: 72, height: 72)
@@ -126,7 +126,7 @@ struct LessonRow: View {
         let done = p.status == .passed || p.status == .done
         let tag: String = {
             switch p.status {
-            case .passed: return subject.hasTests ? (p.bestScore.map { AR.n(Int($0.rounded())) + "٪" } ?? "") : ""
+            case .passed: return subject.hasTests ? (p.bestScore.map { AR.n(Int($0.rounded())) + "%" } ?? "") : ""
             case .done: return ""
             case .exempt: return "مُعفى"
             case .notStarted: return ""
@@ -230,7 +230,7 @@ struct LessonPane: View {
                 .animation(Motion.out(0.4), value: model.mode)
             }
             .padding(.horizontal, model.reading ? 12 : 24).padding(.top, 4).padding(.bottom, model.reading ? 12 : 16)
-            if !model.reading { bottomBar.transition(.move(edge: .bottom).combined(with: .opacity)) }
+            bottomBar
         }
         .animation(Motion.out(0.5), value: model.reading)
         .onChange(of: jumpToken) { _, _ in applyJump() }
@@ -284,9 +284,9 @@ struct LessonPane: View {
         let p = model.progress(key)
         let st = model.settings
         if ref.subject.hasTests {
-            if p.status == .passed, let b = p.bestScore { return "نجحت فيه بـ\(AR.n(Int(b.rounded())))٪، تقدر تعيد الاختبار في أي وقت" }
+            if p.status == .passed, let b = p.bestScore { return "نجحت فيه بـ\(AR.n(Int(b.rounded())))%، تقدر تعيد الاختبار في أي وقت" }
             if p.status == .exempt { return "مُعفى من الشخص الثاني، تقدر تختبر لو تبي" }
-            return "بعده اختبار، النجاح فوق \(AR.n(Int(st.passAbovePercent)))٪"
+            return "بعده اختبار، النجاح فوق \(AR.n(Int(st.passAbovePercent)))%"
         }
         if p.status.isComplete { return "خلّصت هذا الدرس" }
         if let m = ref.subject.minLessonMinutes { return "مادة بدون اختبارات، اقعد في الدرس أكثر من \(AR.n(Int(m))) دقايق قبل ما تعلّمه" }
@@ -516,32 +516,17 @@ struct LessonPane: View {
         }()
         let disabled = !ready || (!hasTests && p.status.isComplete) || model.state.phase != .studying
         let goalFraction: Double = goal.map { $0.targetPages > 0 ? min(1, Double($0.readPages) / Double($0.targetPages)) : 0 } ?? 0
+        _ = goalFraction
         return HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                if let g = goal {
-                    HStack(spacing: 6) {
-                        Text(goalText(g)).mojText(15).lineLimit(1)
-                        if g.achieved { Image(systemName: "checkmark.seal").font(.system(size: 15)).foregroundStyle(tint.text).transition(.scale.combined(with: .opacity)) }
-                    }
-                    HStack(spacing: 8) {
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Moj.track)
-                                Capsule().fill(tint.solid).frame(width: max(5, geo.size.width * goalFraction))
-                            }
-                        }
-                        .frame(width: 160, height: 5)
-                        .animation(Motion.slowSpring, value: goalFraction)
-                        Text("هدف الساعة \(AR.n(min(g.readPages, g.targetPages))) من \(AR.n(g.targetPages))").mojText(13, .regular, Moj.muted)
-                            .contentTransition(.numericText())
-                    }
-                } else {
-                    Text("اقرأ من «\(ref.lesson.title)»").mojText(15).lineLimit(1)
-                    Text("هدف الساعة").mojText(13, .regular, Moj.muted)
-                }
+            Group {
+                if !hasTests { lessonTimer(timed: timed, done: p.status.isComplete) }
+                else if let g = goal { hourGoalChip(g) }
+                else { Color.clear.frame(width: 1, height: 1) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !hasTests { lessonTimer(timed: timed, done: p.status.isComplete) }
+            .frame(minWidth: 200, alignment: .leading)
+            Spacer(minLength: 8)
+            LessonToolDock(subjectId: ref.subject.id)
+            Spacer(minLength: 8)
             Button {
                 if hasTests { model.beginTest(lessonKey: key) } else { model.markDone(key) }
             } label: {
@@ -555,10 +540,29 @@ struct LessonPane: View {
             .background(PulseRing(active: !disabled && !p.status.isComplete, color: tint.solid))
         }
         .padding(.horizontal, 24)
-        .frame(height: 72)
-        .background(Moj.surface.opacity(0.85))
-        .overlay(alignment: .top) { Rectangle().fill(Moj.line).frame(height: 1) }
+        .frame(height: 80)
         .reveal(0.22)
+    }
+
+    private func hourGoalChip(_ g: HourGoal) -> some View {
+        let f = g.targetPages > 0 ? min(1, Double(g.readPages) / Double(g.targetPages)) : 0
+        return HStack(spacing: 10) {
+            ZStack {
+                Circle().stroke(Moj.track, lineWidth: 3)
+                Circle().trim(from: 0, to: max(0.001, f)).stroke(tint.solid, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(Motion.slowSpring, value: f)
+                if g.achieved { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(tint.text) }
+            }
+            .frame(width: 26, height: 26)
+            VStack(alignment: .leading, spacing: -1) {
+                Text("هدف الساعة").mojText(12.5, .regular, Moj.muted)
+                Text("\(AR.n(min(g.readPages, g.targetPages))) من \(AR.n(g.targetPages)) صفحات").font(MojFont.display(15, .semibold)).foregroundStyle(Moj.ink)
+                    .contentTransition(.numericText())
+            }
+        }
+        .help(goalText(g))
+        .accessibilityElement(children: .combine)
     }
 
     /// عداد الوقت في الدرس (للمواد بدون اختبارات)، وزر تقييم الدرس بعد ما يخلص.
@@ -685,5 +689,74 @@ struct NoWritingTools: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+
+/// أدوات الدرس تحت الملف، كل زر عليه اسمه، والتركيز أولها.
+struct LessonToolDock: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.mojTint) private var tint
+    let subjectId: String
+
+    var body: some View {
+        let hasFormulas = !FormulaSheets.sections(for: subjectId).isEmpty
+        HStack(spacing: 2) {
+            DockButton(icon: model.reading ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                       title: model.reading ? "اطلع" : "تركيز", on: model.reading, primary: true) {
+                model.focus.toggle()
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+            Rectangle().fill(Moj.line).frame(width: 1, height: 30).padding(.horizontal, 4)
+            tool(.calculator)
+            tool(.notes)
+            if hasFormulas { tool(.formulas) }
+            tool(.music)
+        }
+        .padding(5)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Moj.surface))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Moj.line, lineWidth: 1))
+        .shadow(color: Moj.ink.opacity(0.06), radius: 10, y: 4)
+        .fixedSize()
+    }
+
+    private func tool(_ t: FloatTool) -> some View {
+        let on = model.floats[t]?.open ?? false
+        return DockButton(icon: t.icon, title: t.title, on: on) { model.toggleTool(t) }
+    }
+}
+
+struct DockButton: View {
+    let icon: String
+    let title: String
+    var on = false
+    var primary = false
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 16, weight: .medium))
+                    .symbolRenderingMode(.hierarchical)
+                    .scaleEffect(hover ? 1.08 : 1)
+                Text(title).font(MojFont.text(12, on || primary ? .medium : .regular)).lineLimit(1)
+            }
+            .foregroundStyle(primary ? Moj.onPrimary : (on ? Moj.tealDeep : Moj.inkSecondary))
+            .frame(width: primary ? 76 : 70, height: 54)
+            .background(RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(primary ? Moj.primary : (on ? Moj.mint : (hover ? Moj.surfaceSoft : Color.clear))))
+            .overlay(alignment: .bottom) {
+                if on && !primary { Capsule().fill(Moj.tealButton).frame(width: 16, height: 3).padding(.bottom, 3).transition(.scale.combined(with: .opacity)) }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        }
+        .buttonStyle(PressScale(scale: 0.94))
+        .onHover { hover = $0 }
+        .animation(.easeOut(duration: 0.15), value: hover)
+        .animation(Motion.spring, value: on)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

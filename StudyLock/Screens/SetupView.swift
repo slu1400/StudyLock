@@ -116,7 +116,7 @@ struct SetupView: View {
         }
     }
 
-    // MARK: ١. الدروس
+    // MARK: 1. الدروس
 
     private var lessonsStep: some View {
         let all = model.catalog?.allLessons.map(\.key) ?? []
@@ -206,7 +206,7 @@ struct SetupView: View {
         .animation(Motion.spring, value: state)
     }
 
-    // MARK: ٢. الموعد
+    // MARK: 2. الموعد
 
     private var startMoment: Date { startNow ? (model.core?.now ?? Date()) : startDate }
 
@@ -233,7 +233,7 @@ struct SetupView: View {
                         DatePicker("", selection: $startDate, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                             .labelsHidden()
                             .datePickerStyle(.field)
-                            .environment(\.locale, Locale(identifier: "ar"))
+                            .environment(\.locale, Locale(identifier: "ar@numbers=latn"))
                             .padding(12)
                             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.surfaceSoft))
                     }
@@ -283,7 +283,7 @@ struct SetupView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: ٣. المراجعة
+    // MARK: 3. المراجعة
 
     private var reviewStep: some View {
         let subjects = Set(selected.map(LessonKey.subjectId)).count
@@ -297,7 +297,7 @@ struct SetupView: View {
                 reviewTile("المواد", AR.n(subjects))
                 reviewTile("الدروس", AR.n(selected.count))
                 reviewTile("الأيام", AR.n(days))
-                reviewTile("المطلوب باليوم", AR.digits(String(format: "%.1f", perDay)).replacingOccurrences(of: ".", with: "٫") + " درس", highlight: true)
+                reviewTile("المطلوب باليوم", AR.digits(String(format: "%.1f", perDay)) + " درس", highlight: true)
             }
             (Text("من ") + Text(from).font(MojFont.text(15, .bold)) + Text(" إلى ") + Text(AR.date(deadline, style: "EEEE d MMMM y")).font(MojFont.text(15, .bold))
              + Text("، بريك \(AR.minutesWord(Int(st.shortBreakMinutes))) كل \(AR.n(Int(st.studyMinutes))) دقيقة، وكل \(ordinal(st.longBreakEvery)) بريك \(AR.minutesWord(Int(st.longBreakMinutes)))، وقت الأكل \(mealsWord) باليوم، \(AR.minutesWord(Int(st.mealMinutes)))"))
@@ -331,7 +331,7 @@ struct SetupView: View {
         ["", "أول", "ثاني", "ثالث", "رابع", "خامس", "سادس", "سابع", "ثامن", "تاسع", "عاشر"][max(1, min(10, n))]
     }
 
-    // MARK: ٤. الرقم السري
+    // MARK: 4. الرقم السري
 
     private var pinStep: some View {
         let minDigits = model.settings.pinMinDigits
@@ -400,7 +400,7 @@ struct SetupView: View {
         NSSound.beep()
     }
 
-    // MARK: ٥. كود الطوارئ
+    // MARK: 5. كود الطوارئ
 
     private var codeStep: some View {
         HStack(spacing: 32) {
@@ -432,7 +432,7 @@ struct SetupView: View {
                     } else if codeError {
                         Text("الكود غلط. تأكد من وقت الجوال وجرّب الكود الجديد.").mojText(14, .medium, Moj.mistakeText)
                     } else {
-                        Text("اكتب ٦ أرقام، ثم «تحقق»").mojText(14, .regular, Moj.muted)
+                        Text("اكتب 6 أرقام، ثم «تحقق»").mojText(14, .regular, Moj.muted)
                     }
                 }
             }
@@ -544,7 +544,7 @@ struct SetupView: View {
     }
 }
 
-/// زر «التالي» في الإعداد: خط العناوين ١٨، ويصير رمادي إذا معطّل.
+/// زر «التالي» في الإعداد: خط العناوين 18، ويصير رمادي إذا معطّل.
 private struct SetupNextStyle: ButtonStyle {
     var final = false
     func makeBody(configuration: Configuration) -> some View { NextBody(configuration: configuration, final: final) }
@@ -599,7 +599,7 @@ struct MonthCalendar: View {
     private var cal: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.firstWeekday = 1
-        c.locale = Locale(identifier: "ar")
+        c.locale = Locale(identifier: "ar@numbers=latn")
         return c
     }
 

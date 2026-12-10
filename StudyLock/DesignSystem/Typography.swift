@@ -22,7 +22,7 @@ enum MojFont {
         Font(nsFont(display: true, size: size, weight: weight))
     }
 
-    /// النص. أقل مقاس ١٣.
+    /// النص. أقل مقاس 13.
     static func text(_ size: CGFloat = 16, _ weight: Font.Weight = .regular) -> Font {
         let base = max(13, size)
         return Font(nsFont(display: false, size: textScale == 1 ? base : (base * textScale).rounded(), weight: weight))
@@ -101,9 +101,12 @@ enum AR {
     private static let table: [Character] = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"]
 
     /// يحول أي أرقام إنجليزية في النص لأرقام هندية.
+    /// الأرقام كلها إنجليزية (طلب الطالب). يحوّل أي رقم هندي من المنسّقات لإنجليزي.
     static func digits(_ s: String) -> String {
-        String(s.map { ch in
-            if let v = ch.wholeNumberValue, ch.isASCII { return table[v] }
+        String(s.map { ch -> Character in
+            if let i = table.firstIndex(of: ch) { return Character(String(i)) }
+            if ch == "." { return "." }
+            if ch == "%" { return "%" }
             return ch
         })
     }
@@ -118,16 +121,16 @@ enum AR {
         })
     }
 
-    static func percent(_ v: Double) -> String { digits(String(Int(v.rounded()))) + "٪" }
+    static func percent(_ v: Double) -> String { String(Int(v.rounded())) + "%" }
 
-    /// ٢٤:١٠ أو ١:٠٥:٠٠
+    /// 24:10 أو 1:05:00
     static func clock(_ seconds: TimeInterval) -> String {
         let s = max(0, Int(seconds.rounded(.up)))
         let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
         return digits(h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec))
     }
 
-    /// «١ ساعة و٢٠ دقيقة» بشكل مختصر: ١:٢٠ س
+    /// «1 ساعة و20 دقيقة» بشكل مختصر: 1:20 س
     static func duration(_ seconds: Double) -> String {
         let m = Int((seconds / 60).rounded())
         if m < 60 { return n(m) + " د" }
@@ -164,7 +167,7 @@ enum AR {
 
     static func time(_ d: Date, tz: TimeZone = .current) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "ar")
+        f.locale = Locale(identifier: "ar@numbers=latn")
         f.timeZone = tz
         f.dateFormat = "h:mm"
         return digits(f.string(from: d))
@@ -172,7 +175,7 @@ enum AR {
 
     static func date(_ d: Date, tz: TimeZone = .current, style: String = "EEEE d MMMM") -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "ar")
+        f.locale = Locale(identifier: "ar@numbers=latn")
         f.calendar = Calendar(identifier: .gregorian)
         f.timeZone = tz
         f.dateFormat = style

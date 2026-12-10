@@ -14,7 +14,7 @@ struct RootView: View {
         .id("\(prefs.fontSet.rawValue)-\(prefs.textSize.rawValue)")
         .animation(.easeInOut(duration: 0.3), value: prefs.appearance)
         .environment(\.layoutDirection, .rightToLeft)
-        .environment(\.locale, Locale(identifier: "ar"))
+        .environment(\.locale, Locale(identifier: "ar@numbers=latn"))
         .environment(\.mojAmbient, model.ambient)
         .font(MojFont.text(16))
         .foregroundStyle(Moj.ink)

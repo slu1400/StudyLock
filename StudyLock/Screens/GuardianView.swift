@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// لوحة الشخص الثاني (مثل النموذج): بطاقة صغيرة بعرض ٣٨٠، الرقم السري بلوحة مخلوطة أو كود الطوارئ، ثم الإجراءات.
+/// لوحة الشخص الثاني (مثل النموذج): بطاقة صغيرة بعرض 380، الرقم السري بلوحة مخلوطة أو كود الطوارئ، ثم الإجراءات.
 struct GuardianView: View {
     @Environment(AppModel.self) private var model
     var startWithCode = false
@@ -122,12 +122,12 @@ struct GuardianView: View {
                     Text("إيقاف مؤقت").mojText(13.5, .regular, Moj.muted)
                     Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                         GridRow {
-                            tile("١٥ دقيقة") { pause(15) }
+                            tile("15 دقيقة") { pause(15) }
                             tile("ساعة") { pause(60) }
                         }
                         GridRow {
-                            tile("٣ ساعات") { pause(180) }
-                            tile("لين ٤ الفجر") { pause(max(1, untilFour.timeIntervalSince(model.now) / 60)) }
+                            tile("3 ساعات") { pause(180) }
+                            tile("لين 4 الفجر") { pause(max(1, untilFour.timeIntervalSince(model.now) / 60)) }
                         }
                     }
                     tile("مدة ثانية…") { screen = .pauseCustom }

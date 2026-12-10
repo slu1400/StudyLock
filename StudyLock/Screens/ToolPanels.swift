@@ -21,7 +21,7 @@ struct CalculatorPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(AR.digits(expr.isEmpty ? " " : expr)).mojText(13, .regular, Moj.muted).lineLimit(1).truncationMode(.head)
-                // النتيجة الفاضية فراغ مو «٠».
+                // النتيجة الفاضية فراغ مو «0».
                 Text(AR.digits(result.isEmpty ? " " : result)).font(MojFont.display(28, .semibold)).lineLimit(1).minimumScaleFactor(0.5)
             }
             .frame(maxWidth: .infinity, minHeight: 58, alignment: .bottomTrailing)
@@ -313,7 +313,7 @@ enum FormulaSheets {
         s("الأحماض والقواعد", [
             ("pH", "pH = −log[H⁺]"),
             ("pOH", "pOH = −log[OH⁻]"),
-            ("عند ٢٥°C", "pH + pOH = 14"),
+            ("عند 25°C", "pH + pOH = 14"),
             ("ثابت تأين الماء", "Kw = [H⁺][OH⁻] = 1.0 × 10⁻¹⁴"),
         ]),
         s("الطاقة", [
@@ -333,17 +333,17 @@ enum FormulaSheets {
             ("تزاوج القواعد في DNA", "A–T ، G–C"),
             ("في RNA", "A–U ، G–C"),
             ("النسخ والترجمة", "النسخ في النواة ← الترجمة في الريبوسوم"),
-            ("الكودون", "٣ قواعد = حمض أميني واحد"),
+            ("الكودون", "3 قواعد = حمض أميني واحد"),
         ]),
         s("انقسام الخلية", [
             ("المتساوي", "خليتين متماثلتين 2n"),
-            ("المنصّف", "٤ خلايا n"),
+            ("المنصّف", "4 خلايا n"),
             ("المراحل", "تمهيدي ← استوائي ← انفصالي ← نهائي"),
         ]),
         s("الطاقة في الخلية", [
             ("البناء الضوئي", "6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂"),
             ("التنفس الخلوي", "C₆H₁₂O₆ + 6O₂ → 6CO₂ + 6H₂O + ATP"),
-            ("انتقال الطاقة", "قاعدة ١٠٪ بين كل مستوى غذائي والتالي"),
+            ("انتقال الطاقة", "قاعدة 10% بين كل مستوى غذائي والتالي"),
         ]),
         s("التصنيف", [
             ("من الأعم للأخص", "مملكة ← شعبة ← طائفة ← رتبة ← فصيلة ← جنس ← نوع"),

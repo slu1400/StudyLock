@@ -49,10 +49,10 @@ struct ResultView: View {
     private func pass(_ r: TestResult, _ size: CGSize) -> some View {
         let next = nextLesson(after: r.lessonKey)
         return VStack(spacing: 10) {
-            CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(110, .semibold)).foregroundStyle(Moj.ink).reveal()
+            CountUp(target: r.score, suffix: "%", duration: 1.8).font(MojFont.display(110, .semibold)).foregroundStyle(Moj.ink).reveal()
             Text(correctLine(r) + (lessonName(r).isEmpty ? "" : "، \(lessonName(r))")).mojText(16, .regular, Moj.inkSecondary).reveal(0.4)
             if let b = r.bestScore, r.wasAlreadyPassed {
-                Text("أفضل درجة لك \(AR.n(Int(b.rounded())))٪، وتبقى محسوبة").mojText(13.5, .regular, Moj.inkSecondary)
+                Text("أفضل درجة لك \(AR.n(Int(b.rounded())))%، وتبقى محسوبة").mojText(13.5, .regular, Moj.inkSecondary)
                     .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(Moj.surface)).reveal(0.5)
             } else {
                 Text("الدرس انحسب، كمّل على راحتك").mojText(13.5, .regular, Moj.inkSecondary)
@@ -117,7 +117,7 @@ struct ResultView: View {
     private func practice(_ r: TestResult) -> some View {
         HStack(alignment: .center, spacing: 28) {
             VStack(spacing: 10) {
-                CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(96, .semibold)).foregroundStyle(Moj.ink)
+                CountUp(target: r.score, suffix: "%", duration: 1.8).font(MojFont.display(96, .semibold)).foregroundStyle(Moj.ink)
                 Text(correctLine(r)).mojText(16, .regular, Moj.inkSecondary)
                 Text("اختبار عشوائي").mojDisplay(26, .bold).padding(.top, 8)
                 Text(savedLine(r).map { $0 + "، وما يأثر على تقدم الدروس" } ?? "ما غلطت في ولا سؤال")
@@ -159,11 +159,11 @@ struct ResultView: View {
         let need = min(r.total, Int(floor(Double(r.total) * pass / 100)) + 1)
         return HStack(alignment: .center, spacing: 28) {
             VStack(spacing: 10) {
-                CountUp(target: r.score, suffix: "٪", duration: 1.8).font(MojFont.display(96, .semibold)).foregroundStyle(Moj.ink)
+                CountUp(target: r.score, suffix: "%", duration: 1.8).font(MojFont.display(96, .semibold)).foregroundStyle(Moj.ink)
                 Text(correctLine(r)).mojText(16, .regular, Moj.inkSecondary)
-                Text(r.wasAlreadyPassed ? "الدرس باقي ناجح" : "تحتاج أكثر من \(AR.n(Int(pass)))٪").mojDisplay(26, .bold).padding(.top, 8)
+                Text(r.wasAlreadyPassed ? "الدرس باقي ناجح" : "تحتاج أكثر من \(AR.n(Int(pass)))%").mojDisplay(26, .bold).padding(.top, 8)
                 Text(r.wasAlreadyPassed
-                     ? "أفضل درجة لك \(AR.n(Int((r.bestScore ?? 0).rounded())))٪ تبقى محسوبة. راجع الأسئلة هنا متى ما تبي"
+                     ? "أفضل درجة لك \(AR.n(Int((r.bestScore ?? 0).rounded())))% تبقى محسوبة. راجع الأسئلة هنا متى ما تبي"
                      : "يعني \(AR.n(need)) من \(AR.n(r.total)). راجع الأسئلة هنا، وارجع للدرس أو أعد الاختبار في أي وقت")
                     .mojText(14.5, .regular, Moj.muted)
                     .multilineTextAlignment(.center)

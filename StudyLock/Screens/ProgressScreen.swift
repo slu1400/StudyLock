@@ -106,7 +106,7 @@ struct SubjectCard: View {
             }
             ZStack {
                 WaterTank(fraction: max(f, 0.04), cornerRadius: 18, tint: t)
-                CountUp(target: f * 100, suffix: "٪").font(MojFont.display(40, .semibold))
+                CountUp(target: f * 100, suffix: "%").font(MojFont.display(40, .semibold))
                     .foregroundStyle(f >= 0.55 ? Color.white : t.text)
             }
             .frame(height: 120)
@@ -225,7 +225,7 @@ struct StatsView: View {
                     let h = d.seconds / 3600
                     let isToday = d.dayKey == model.state.dayKey
                     VStack(spacing: 6) {
-                        Text(AR.digits(String(format: "%.1f", h)).replacingOccurrences(of: ".", with: "٫")).mojText(12.5, .regular, Moj.inkSecondary)
+                        Text(AR.digits(String(format: "%.1f", h))).mojText(12.5, .regular, Moj.inkSecondary)
                         GeometryReader { g in
                             VStack {
                                 Spacer(minLength: 0)
@@ -308,7 +308,7 @@ struct StatsView: View {
             if let h = s.bestHour {
                 Text("من \(hourText(h)) إلى \(hourText((h + 2) % 24)) تنجز أكثر").mojText(15)
             } else {
-                Text("يبان بعد ٣ أيام مذاكرة").mojText(15, .regular, Moj.muted)
+                Text("يبان بعد 3 أيام مذاكرة").mojText(15, .regular, Moj.muted)
             }
         }
         .padding(20)
@@ -327,7 +327,7 @@ struct StatsView: View {
                         SubjectIcon(subjectId: sub.subjectId, size: 24)
                         Text(model.catalog?.subject(id: sub.subjectId)?.name ?? sub.subjectId).mojText(13.5)
                         Spacer()
-                        Text("\(AR.n(Int((pct * 100).rounded())))٪ من وقتك، \(AR.n(sub.remainingLessons)) باقي").mojText(13, .regular, Moj.muted)
+                        Text("\(AR.n(Int((pct * 100).rounded())))% من وقتك، \(AR.n(sub.remainingLessons)) باقي").mojText(13, .regular, Moj.muted)
                     }
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
@@ -483,20 +483,20 @@ struct StatsView: View {
         return parts.joined(separator: "، ")
     }
 
-    /// الملخص الأسبوعي: آخر ٧ أيام مقارنة باللي قبلها، وما تأخرت فيه.
+    /// الملخص الأسبوعي: آخر 7 أيام مقارنة باللي قبلها، وما تأخرت فيه.
     private func weeklyCard() -> some View {
         let w = model.core?.weeklySummary()
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 cardTitle("ملخص الأسبوع")
                 Spacer()
-                Text("آخر ٧ أيام").mojText(13, .regular, Moj.muted)
+                Text("آخر 7 أيام").mojText(13, .regular, Moj.muted)
             }
             if let w {
                 HStack(spacing: 10) {
                     weekStat("المذاكرة", AR.duration(w.studySeconds), delta(w.studySeconds / 3600, w.previousStudySeconds / 3600, unit: "س"))
                     weekStat("الدروس", AR.n(w.lessonsDone), delta(Double(w.lessonsDone), Double(w.previousLessonsDone), unit: ""))
-                    weekStat("أيام المذاكرة", "\(AR.n(w.activeDays)) من ٧", nil)
+                    weekStat("أيام المذاكرة", "\(AR.n(w.activeDays)) من 7", nil)
                 }
                 Text(w.tests == 0 ? "ما اختبرت هذا الأسبوع" :
                         "اختبرت \(AR.n(w.tests)) مرة" + (w.averageScore.map { "، ومتوسطك \(AR.percent($0))" } ?? ""))
@@ -547,7 +547,7 @@ struct StatsView: View {
     private func delta(_ now: Double, _ before: Double, unit: String) -> (String, Bool)? {
         let d = now - before
         guard abs(d) >= 0.1 else { return before > 0 ? ("نفس الأسبوع اللي قبله", true) : nil }
-        let v = unit.isEmpty ? AR.n(Int(abs(d).rounded())) : AR.digits(String(format: "%.1f", abs(d))).replacingOccurrences(of: ".", with: "٫") + " " + unit
+        let v = unit.isEmpty ? AR.n(Int(abs(d).rounded())) : AR.digits(String(format: "%.1f", abs(d))) + " " + unit
         return (d > 0 ? "أكثر بـ\(v)" : "أقل بـ\(v)", d > 0)
     }
 

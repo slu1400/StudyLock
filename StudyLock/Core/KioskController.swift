@@ -113,7 +113,8 @@ final class KioskController {
             w.level = .statusBar
             w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: SecondaryDisplayView().environment(model))
+            let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? screen.localizedName
+            w.contentView = NSHostingView(rootView: SecondaryDisplayView(screenID: id).environment(model))
             w.setFrame(screen.frame, display: true)
             w.orderFrontRegardless()
             return w
@@ -145,25 +146,35 @@ final class KioskController {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// جزيرة البريك فوق الشاشة ملزوقة بالنوتش (أو بنص الشريط العلوي إذا الشاشة بدون نوتش).
     private func showCapsule() {
+        let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first
+        var notchW: CGFloat = 0, notchH: CGFloat = 0
+        if let screen, screen.safeAreaInsets.top > 0 {
+            notchH = screen.safeAreaInsets.top
+            if let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea {
+                notchW = max(0, screen.frame.width - l.width - r.width)
+            }
+        }
+        let size = NSSize(width: 720, height: 260)
         let panel = capsule ?? {
-            let p = CapsulePanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 130),
+            let p = CapsulePanel(contentRect: NSRect(origin: .zero, size: size),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.isFloatingPanel = true
-            p.level = .statusBar
+            p.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 2)
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             p.hidesOnDeactivate = false
             p.isOpaque = false
             p.backgroundColor = .clear
             p.hasShadow = false
             p.isMovable = false
-            p.contentView = NSHostingView(rootView: AwayCapsuleView().environment(model))
             capsule = p
             return p
         }()
-        if let screen = NSScreen.main {
-            let f = screen.visibleFrame
-            panel.setFrame(NSRect(x: f.midX - 210, y: f.maxY - 104, width: 600, height: 130), display: true)
+        panel.contentView = NSHostingView(rootView: AwayCapsuleView(notchWidth: notchW, notchHeight: notchH).environment(model))
+        if let screen {
+            let f = screen.frame
+            panel.setFrame(NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height), display: true)
         }
         panel.orderFrontRegardless()
     }

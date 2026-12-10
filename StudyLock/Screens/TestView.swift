@@ -32,7 +32,7 @@ struct TestView: View {
                 }
                 Spacer()
                 HStack(spacing: 10) {
-                    Text("جاوبت \(AR.n(answered)) من \(AR.n(n))" + (t.paper.isReview ? "" : "، النجاح فوق \(AR.n(Int(model.settings.passAbovePercent)))٪"))
+                    Text("جاوبت \(AR.n(answered)) من \(AR.n(n))" + (t.paper.isReview ? "" : "، النجاح فوق \(AR.n(Int(model.settings.passAbovePercent)))%"))
                         .mojText(13, .regular, Moj.muted)
                     TestTimerChip()
                 }
@@ -101,7 +101,7 @@ struct TestView: View {
                     .disabled(!t.allAnswered)
             }
             .padding(.top, 2)
-            Text("اختصارات: ١ إلى ٤ للخيارات، الأسهم للتنقل، Enter للتالي").mojText(13, .regular, Moj.muted)
+            Text("اختصارات: 1 إلى 4 للخيارات، الأسهم للتنقل، Enter للتالي").mojText(13, .regular, Moj.muted)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: 820)
@@ -136,7 +136,7 @@ struct TestView: View {
         model.userActivity()
     }
 
-    /// ١ إلى ٤ للخيارات، والأسهم للتنقل، وEnter للتالي.
+    /// 1 إلى 4 للخيارات، والأسهم للتنقل، وEnter للتالي.
     private func handleKey(_ key: KeyCatcher.Key) {
         guard let t = model.test, !t.confirmExit, !t.confirmSubmit else { return }
         switch key {

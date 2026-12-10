@@ -21,11 +21,11 @@ struct DevPanel: View {
             Divider()
             Text("الساعة المزيفة").font(.system(size: 12, weight: .semibold))
             HStack {
-                Button("+١ د") { model.devAdvance(60) }
-                Button("+١٠ د") { model.devAdvance(600) }
-                Button("+١ س") { model.devAdvance(3600) }
-                Button("+١ يوم") { model.devAdvance(86400) }
-                Button("+٧ أيام") { model.devAdvance(7 * 86400) }
+                Button("+1 د") { model.devAdvance(60) }
+                Button("+10 د") { model.devAdvance(600) }
+                Button("+1 س") { model.devAdvance(3600) }
+                Button("+1 يوم") { model.devAdvance(86400) }
+                Button("+7 أيام") { model.devAdvance(7 * 86400) }
             }
             HStack {
                 Text("السرعة")
@@ -35,8 +35,8 @@ struct DevPanel: View {
             }
             Divider()
             HStack {
-                Button("+١٠ د مذاكرة") { model.devAddStudy(600) }
-                Button("+٤٩ د مذاكرة") { model.devAddStudy(49 * 60) }
+                Button("+10 د مذاكرة") { model.devAddStudy(600) }
+                Button("+49 د مذاكرة") { model.devAddStudy(49 * 60) }
             }
             HStack {
                 Button(model.kioskBypassed ? "شغّل القفل" : "وقّف القفل") {
@@ -127,6 +127,12 @@ enum SnapshotRunner {
         await shot("02a-today", model, dir: dir, settle: 3)
         if let first = model.selectedSubjects.first { model.tab = .subject(first.id) }
         await shot("02-study", model, dir: dir, settle: 4)
+        if let first = model.selectedSubjects.first {
+            model.flyoutSubject = first.id
+            model.flyoutPinned = true
+            await shot("02b-lessons-flyout", model, dir: dir)
+            model.closeFlyout()
+        }
         model.mode = .web
         await shot("03-study-web", model, dir: dir)
         model.mode = .pdf
@@ -249,6 +255,7 @@ enum SnapshotRunner {
         model.tick()
         await shot("11-break-opening", model, dir: dir, settle: 0.8)
         await shot("12-break-capsule", model, dir: dir, settle: 2.5)
+        await shot("12b-break-island-small", model, dir: dir, settle: 3)
         model.endAwayEarly()
         await shot("13-relock", model, dir: dir, settle: 0.6)
         await wait(2)

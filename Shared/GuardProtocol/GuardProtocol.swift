@@ -51,6 +51,8 @@ public enum GuardRequest: Codable, Sendable {
     case postponeBreak
     case takeBankBreak(minutes: Double)
     case finishPrayer
+    case undoMeal
+    case restoreMeal(token: String)
 }
 
 public enum GuardPayload: Codable, Sendable {

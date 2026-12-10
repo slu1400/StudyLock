@@ -203,8 +203,8 @@ struct AppSidebar: View {
                     ProgressRing(fraction: f, tint: t, size: 20, lineWidth: 2.5)
                     Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(open ? t.text : Moj.faint)
-                        .rotationEffect(.degrees(open ? 0 : 0))
-                        .offset(x: open ? -2 : 0)
+                        .offset(x: open ? -3 : 0)
+                        .animation(Motion.spring, value: open)
                 }
             }
             .padding(.horizontal, compact ? 0 : 8).padding(.vertical, 6)
@@ -226,7 +226,9 @@ struct AppSidebar: View {
             HStack(spacing: 10) {
                 Image(systemName: icon).font(.system(size: 15, weight: on ? .semibold : .regular))
                     .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(on ? Moj.ink : Moj.inkSecondary)
+                    .symbolVariant(on ? .fill : .none)
+                    .symbolEffect(.bounce, value: on)
+                    .foregroundStyle(on ? Moj.tealText : Moj.inkSecondary)
                     .frame(width: compact ? 36 : 30, height: compact ? 36 : 30)
                     .overlay(alignment: .topTrailing) {
                         if compact && (alert || badge != nil) {

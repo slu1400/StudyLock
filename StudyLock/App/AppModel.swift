@@ -702,6 +702,10 @@ final class AppModel {
         do { try perform { try $0.startMeal() } } catch { NSSound.beep() }
     }
 
+    func undoMeal() {
+        do { try perform { try $0.undoMeal() } } catch { NSSound.beep() }
+    }
+
     func endAwayEarly() {
         do { try perform { try $0.endAwayEarly() } } catch { NSSound.beep() }
     }

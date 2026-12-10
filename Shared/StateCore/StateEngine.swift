@@ -592,6 +592,25 @@ public final class StateEngine {
         save()
     }
 
+    /// تراجع عن الأكل لو انضغط بالغلط: أول 3 دقايق، والوجبة ترجع لك.
+    public var canUndoMeal: Bool {
+        state.phase == .meal && (state.awayStartedAt.map { now.timeIntervalSince($0) <= 180 } ?? false)
+    }
+
+    public func undoMeal() throws {
+        guard canUndoMeal else { throw EngineError.notAllowedNow }
+        if !state.mealsToday.isEmpty { state.mealsToday.removeLast() }
+        returnFromAway()
+    }
+
+    /// الشخص الثاني يرجّع آخر وجبة انحسبت اليوم (وينهي الأكل لو هو شغال).
+    public func restoreMeal(token: String) throws {
+        _ = try check(token)
+        guard !state.mealsToday.isEmpty else { throw EngineError.notAllowedNow }
+        state.mealsToday.removeLast()
+        if state.phase == .meal { returnFromAway() } else { save() }
+    }
+
     public func endAwayEarly() throws {
         guard [.shortBreak, .longBreak, .meal].contains(state.phase) else { throw EngineError.notAllowedNow }
         returnFromAway()

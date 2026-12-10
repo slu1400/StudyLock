@@ -140,6 +140,11 @@ struct GuardianView: View {
                 model.showGuardian = false
                 model.onWindowModeChange?()
             }
+            if !model.state.mealsToday.isEmpty && phase != .finished {
+                tile(model.state.phase == .meal ? "ألغِ الأكل ورجّع الوجبة" : "رجّع وجبة أكل (انحسبت بالغلط)") {
+                    if model.guardianDo({ try $0.restoreMeal(token: $1) }) { model.closeGuardian() }
+                }
+            }
             if !model.guardianViaCode {
                 tile("تغيير الرقم السري") { screen = .changePin }
             }

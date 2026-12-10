@@ -450,6 +450,27 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(engine.breakBank, 3 * 60, accuracy: 3)
     }
 
+    func testMealPressedByMistakeCanBeUndoneOrRestored() throws {
+        try start()
+        engine.reportActivity()
+        try engine.startMeal()
+        XCTAssertEqual(engine.state.mealsToday.count, 1)
+        XCTAssertTrue(engine.canUndoMeal)
+        run(seconds: 60, active: false)
+        try engine.undoMeal()
+        XCTAssertEqual(engine.state.phase, .studying)
+        XCTAssertTrue(engine.state.mealsToday.isEmpty)
+        // بعد 3 دقايق ما ينفع التراجع، بس الشخص الثاني يقدر يرجّعها.
+        try engine.startMeal()
+        run(seconds: 4 * 60, active: false)
+        XCTAssertFalse(engine.canUndoMeal)
+        XCTAssertThrowsError(try engine.undoMeal())
+        XCTAssertThrowsError(try engine.restoreMeal(token: "fake"))
+        try engine.restoreMeal(token: try guardianToken())
+        XCTAssertEqual(engine.state.phase, .studying)
+        XCTAssertTrue(engine.state.mealsToday.isEmpty)
+    }
+
     func testStudentBreakRatioCap() throws {
         try start()
         try engine.setPrefs(StudyPrefs.preset(.quick))

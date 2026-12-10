@@ -233,6 +233,9 @@ struct AwayCapsuleView: View {
                     switch phase {
                     case .meal:
                         islandButton("خلّصت أكلي", "fork.knife", prominent: true) { model.endAwayEarly() }
+                        if model.core?.canUndoMeal == true {
+                            islandButton("انضغط بالغلط", "arrow.uturn.backward") { model.undoMeal() }
+                        }
                     case .paused:
                         islandButton("رجّع القفل", "lock.fill", prominent: true) {
                             model.showGuardian = true

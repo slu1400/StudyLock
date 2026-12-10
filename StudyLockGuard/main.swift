@@ -123,6 +123,8 @@ func handle(_ data: Data) -> Data {
         case .postponeBreak: try engine.postponeBreak(); return respond()
         case .takeBankBreak(let m): try engine.takeBankBreak(minutes: m); return respond()
         case .finishPrayer: try engine.finishPrayer(); return respond()
+        case .undoMeal: try engine.undoMeal(); return respond()
+        case .restoreMeal(let t): try engine.restoreMeal(token: t); return respond()
         case .updateStatus: return respond(.update(updater.status))
         case .checkForUpdates: updater.checkSoon(); return respond(.update(updater.status))
         case .setUpdateToken(let t, let g):

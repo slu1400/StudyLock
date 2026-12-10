@@ -423,6 +423,8 @@ final class AppModel {
     var streak: Int { _ = tickCount; return core?.studyStreak() ?? 0 }
 
     var settingsOpen = false
+    /// الإعدادات منفتحة من لوحة الشخص الثاني (البريك وأيام الراحة والمراجعة).
+    var settingsGuardian = false
 
     func postponeBreak() {
         do {

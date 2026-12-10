@@ -180,6 +180,9 @@ enum SnapshotRunner {
         model.settingsOpen = true
         await shot("04-settings", model, dir: dir)
         model.settingsOpen = false
+        model.setTool(.notes, open: true)
+        await shot("04-notes", model, dir: dir)
+        model.setTool(.notes, open: false)
         model.select(tab: .progress)
         await shot("05-progress", model, dir: dir)
         model.progressSection = 1
@@ -235,6 +238,12 @@ enum SnapshotRunner {
         try? await Task.sleep(nanoseconds: 300_000_000)
         model.showGuardian = true
         await shot("10-guardian-menu", model, dir: dir)
+        model.settingsGuardian = true
+        model.settingsOpen = true
+        model.showGuardian = false
+        await shot("10b-guardian-study-settings", model, dir: dir)
+        model.settingsOpen = false
+        model.settingsGuardian = false
         model.closeGuardian()
         model.devAddStudy(50 * 60)
         model.tick()

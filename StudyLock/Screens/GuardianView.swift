@@ -146,6 +146,14 @@ struct GuardianView: View {
             if !model.state.reports.isEmpty {
                 tile("الأسئلة المبلّغ عنها (\(AR.n(model.state.reports.count)))") { screen = .reports }
             }
+            if phase != .finished {
+                tile("إعدادات المذاكرة: البريك وأيام الراحة والمراجعة", fill: Moj.mint, color: Moj.tealDeep) {
+                    model.settingsGuardian = true
+                    model.settingsOpen = true
+                    model.showGuardian = false
+                    model.onWindowModeChange?()
+                }
+            }
             tile("التحديثات") { screen = .updates }
             AppearanceSettings().padding(.vertical, 6)
             tile("إلغاء الفترة نهائياً", fill: Moj.dangerBg, color: Moj.danger, stroke: Moj.dangerLine) { screen = .endConfirm1 }

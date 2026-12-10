@@ -788,32 +788,15 @@ public final class StateEngine {
         save()
     }
 
-    /// إعدادات الطالب. بدون رمز الشخص الثاني تنطبق حدود الطالب، ومعه حدود أوسع.
+    /// إعدادات المذاكرة (البريك وأيام الراحة وبداية المراجعة): الشخص الثاني بس.
     public func setPrefs(_ prefs: StudyPrefs, token: String? = nil) throws {
-        var guardian = false
-        if let token { _ = try check(token); guardian = true }
-        let lim = guardian ? StudyPrefs.guardianLimits : StudyPrefs.studentLimits
-        // القيم اللي ما تغيرت عن المحفوظة تنقبل حتى لو الشخص الثاني حطها برا حدود الطالب.
+        guard let token else { throw EngineError.unauthorized }
+        _ = try check(token)
+        let lim = StudyPrefs.guardianLimits
         let old = state.prefs ?? StudyPrefs()
-        func ok<T: Comparable>(_ v: T?, _ was: T?, _ r: ClosedRange<T>) -> Bool { v == nil || v == was || r.contains(v!) }
-        guard ok(prefs.studyMinutes, old.studyMinutes, lim.study),
-              ok(prefs.shortBreakMinutes, old.shortBreakMinutes, lim.shortBreak),
-              ok(prefs.longBreakMinutes, old.longBreakMinutes, lim.longBreak),
-              ok(prefs.longBreakEvery, old.longBreakEvery, lim.longEvery) else { throw EngineError.notAllowedNow }
-        if !guardian {
-            // البريك ما يزيد عن خُمس وقت المذاكرة (عشان ما يصير القفل سهل).
-            var merged = catalog.settings
-            if let v = prefs.studyMinutes { merged.studyMinutes = v }
-            if let v = prefs.shortBreakMinutes { merged.shortBreakMinutes = v }
-            if let v = prefs.longBreakMinutes { merged.longBreakMinutes = v }
-            if let v = prefs.longBreakEvery { merged.longBreakEvery = v }
-            let cap = max(5, merged.studyMinutes * 0.2)
-            let changed = prefs.studyMinutes != old.studyMinutes || prefs.shortBreakMinutes != old.shortBreakMinutes
-                || prefs.longBreakMinutes != old.longBreakMinutes || prefs.longBreakEvery != old.longBreakEvery
-            if changed && (merged.shortBreakMinutes > cap || (merged.longBreakEvery <= 1 && merged.longBreakMinutes > cap)) {
-                throw EngineError.notAllowedNow
-            }
-        }
+        func ok<T: Comparable>(_ v: T?, _ r: ClosedRange<T>) -> Bool { v.map { r.contains($0) } ?? true }
+        guard ok(prefs.studyMinutes, lim.study), ok(prefs.shortBreakMinutes, lim.shortBreak),
+              ok(prefs.longBreakMinutes, lim.longBreak), ok(prefs.longBreakEvery, lim.longEvery) else { throw EngineError.notAllowedNow }
         let off = Array(Set(prefs.offWeekdays ?? [])).filter { (1...7).contains($0) }.sorted()
         if off.count > lim.maxOffDays && off != (old.offWeekdays ?? []).sorted() { throw EngineError.notAllowedNow }
         if let r = prefs.reviewFrom, let p = state.period {

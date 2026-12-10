@@ -602,54 +602,60 @@ struct NoteShot: Codable, Hashable, Identifiable {
     var date: Date
 }
 
-/// الملاحظات: كتابة ورسم ولقطات شاشة، محفوظة في ملف واحد لكل الدروس.
+/// قطعة في صفحة الملاحظات: نص، أو رسم، أو لقطة شاشة.
+struct NoteBlock: Codable, Hashable, Identifiable {
+    enum Kind: String, Codable { case text, sketch, shot }
+    var id = UUID().uuidString
+    var kind: Kind
+    var text: String = ""
+    var strokes: [Stroke] = []
+    var shot: NoteShot?
+}
+
+/// الملاحظات: صفحة وحدة لكل الدروس، فيها الكتابة والرسم والصور بالترتيب.
 struct NotesPanel: View {
     @Environment(AppModel.self) private var model
-    @State private var tab = 0
-    @State private var text = ""
-    @State private var strokes: [Stroke] = []
-    @State private var current: Stroke?
-    @State private var shots: [NoteShot] = []
+    @State private var blocks: [NoteBlock] = []
     @State private var loaded = false
     @State private var preview: NoteShot?
-    @State private var penColor = 0
+    @State private var focusId: String?
 
-    private struct Saved: Codable { var text: String; var strokes: [Stroke]; var shots: [NoteShot]? }
+    private struct SavedV2: Codable { var version: Int; var blocks: [NoteBlock] }
+    private struct SavedV1: Codable { var text: String; var strokes: [Stroke]; var shots: [NoteShot]? }
     private static var fileURL: URL { DevPaths.notesDir.appendingPathComponent("notes-all.json") }
     static var shotsDir: URL {
         let d = DevPaths.notesDir.appendingPathComponent("shots", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
-    private let pens: [Color] = [Moj.ink, Moj.tealButton, Moj.danger, SubjectStyle.math.solid]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                HStack(spacing: 2) {
-                    PillButton(title: "كتابة", on: tab == 0) { tab = 0 }
-                    PillButton(title: "رسم", on: tab == 1) { tab = 1 }
-                    PillButton(title: shots.isEmpty ? "لقطات" : "لقطات \(AR.n(shots.count))", on: tab == 2) { tab = 2 }
+        VStack(spacing: 10) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach($blocks) { $b in
+                            blockView($b).id(b.id)
+                        }
+                        Color.clear.frame(height: 4).id("end")
+                    }
+                    .padding(.horizontal, 2)
                 }
-                .padding(3)
-                .background(Capsule().fill(Moj.surfaceSoft))
+                .scrollIndicators(.never)
+                .onChange(of: blocks.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            }
+            HStack(spacing: 6) {
+                addButton("نص", "text.alignright") { add(NoteBlock(kind: .text)) }
+                addButton("رسم", "scribble") { add(NoteBlock(kind: .sketch)) }
                 Spacer()
                 Button { Task { await takeShot() } } label: {
-                    Label("لقطة", systemImage: "camera.viewfinder").mojText(13.5, .regular, Moj.tealText)
+                    Label("لقطة للشاشة", systemImage: "camera.viewfinder").mojText(13.5, .medium, Moj.tealText)
                         .padding(.horizontal, 12).frame(height: 34)
                         .background(Capsule().fill(Moj.mint)).contentShape(Capsule())
                 }
                 .buttonStyle(PressScale(scale: 0.96))
-                .help("يصوّر الشاشة اللي قدامك الحين ويحفظها في الملاحظات")
+                .help("يصوّر الشاشة اللي قدامك الحين ويحطها في الملاحظات")
             }
-            Group {
-                switch tab {
-                case 0: textArea
-                case 1: drawArea
-                default: shotsArea
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 14).padding(.bottom, 14)
         .onAppear(perform: load)
@@ -661,7 +667,6 @@ struct NotesPanel: View {
                 HStack {
                     Text(s.title).mojText(14, .regular, Moj.muted)
                     Spacer()
-                    Button("امسحها") { delete(s); preview = nil }.buttonStyle(.moj(.danger, size: 14, height: 40))
                     Button("تمام") { preview = nil }.buttonStyle(.moj(.primary, size: 14, height: 40)).keyboardShortcut(.defaultAction)
                 }
             }
@@ -670,99 +675,69 @@ struct NotesPanel: View {
         }
     }
 
-    private var textArea: some View {
-        TextEditor(text: $text)
-            .font(MojFont.text(15))
-            .lineSpacing(8)
-            .scrollContentBackground(.hidden)
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.surfaceSoft))
-            .modifier(NoWritingTools())
-            .overlay(alignment: .topLeading) {
-                if text.isEmpty {
-                    Text("اكتب ملاحظاتك هنا. وحدة لكل الدروس، وتنحفظ لحالها.").mojText(14, .regular, Moj.faint).padding(14).allowsHitTesting(false)
-                }
-            }
-            .onChange(of: text) { _, _ in save() }
-    }
-
-    private var drawArea: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                ForEach(pens.indices, id: \.self) { i in
-                    Button { penColor = i } label: {
-                        Circle().fill(pens[i]).frame(width: 20, height: 20)
-                            .overlay(Circle().strokeBorder(Moj.surface, lineWidth: penColor == i ? 3 : 0))
-                            .overlay(Circle().strokeBorder(pens[i], lineWidth: penColor == i ? 1.5 : 0).padding(-3))
-                            .frame(width: 30, height: 30).contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer()
-                Button { if !strokes.isEmpty { strokes.removeLast(); save() } } label: {
-                    Image(systemName: "arrow.uturn.backward").frame(width: 32, height: 32).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).foregroundStyle(Moj.muted).help("تراجع").disabled(strokes.isEmpty)
-                Button { strokes = []; save() } label: {
-                    Text("امسح الرسم").font(MojFont.text(13.5)).foregroundStyle(Moj.muted)
-                        .padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            Canvas { g, _ in
-                for s in strokes + (current.map { [$0] } ?? []) {
-                    var p = Path()
-                    if let f = s.points.first { p.move(to: f) }
-                    s.points.dropFirst().forEach { p.addLine(to: $0) }
-                    let c = pens[min(max(0, s.color ?? 0), pens.count - 1)]
-                    g.stroke(p, with: .color(c), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                }
-            }
-            .background(RoundedRectangle(cornerRadius: 16).fill(Moj.surfaceSoft))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in
-                    if current == nil { current = Stroke(points: [], color: penColor) }
-                    current?.points.append(v.location)
-                }
-                .onEnded { _ in
-                    if let c = current { strokes.append(c) }
-                    current = nil
-                    save()
-                    model.userActivity()
-                })
-            .environment(\.layoutDirection, .leftToRight)
-        }
-    }
-
-    private var shotsArea: some View {
-        Group {
-            if shots.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "camera.viewfinder").font(.system(size: 28)).foregroundStyle(Moj.muted)
-                    Text("اضغط «لقطة» وتنحفظ صورة للشاشة اللي قدامك بالضبط").mojText(14, .regular, Moj.muted).multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
-                        ForEach(shots.reversed()) { s in
-                            Button { preview = s } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    ShotThumb(url: Self.shotsDir.appendingPathComponent(s.id + ".png"))
-                                        .frame(height: 96).frame(maxWidth: .infinity)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    Text(s.title).mojText(13, .regular, Moj.muted).lineLimit(1)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PressScale(scale: 0.97))
+    @ViewBuilder private func blockView(_ b: Binding<NoteBlock>) -> some View {
+        let block = b.wrappedValue
+        ZStack(alignment: .topLeading) {
+            switch block.kind {
+            case .text:
+                TextField("اكتب هنا…", text: b.text, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(MojFont.text(15))
+                    .lineSpacing(6)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Moj.surfaceSoft))
+                    .modifier(NoWritingTools())
+                    .onChange(of: block.text) { _, _ in save() }
+            case .sketch:
+                SketchBlock(strokes: b.strokes) { save(); model.userActivity() }
+            case .shot:
+                if let shot = block.shot {
+                    Button { preview = shot } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ShotThumb(url: Self.shotsDir.appendingPathComponent(shot.id + ".png"))
+                                .frame(height: 170).frame(maxWidth: .infinity)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            Text(shot.title).mojText(12.5, .regular, Moj.muted).lineLimit(1)
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(PressScale(scale: 0.98))
                 }
-                .scrollIndicators(.never)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            Button { remove(block) } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Moj.muted)
+                    .frame(width: 22, height: 22).background(Circle().fill(Moj.surface))
+                    .overlay(Circle().strokeBorder(Moj.line, lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("امسح")
+            .padding(6)
+        }
+    }
+
+    private func addButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).mojText(13.5, .regular, Moj.inkSecondary)
+                .padding(.horizontal, 12).frame(height: 34)
+                .background(Capsule().fill(Moj.surfaceSoft)).contentShape(Capsule())
+        }
+        .buttonStyle(PressScale(scale: 0.96))
+    }
+
+    private func add(_ b: NoteBlock) {
+        withAnimation(Motion.out(0.3)) { blocks.append(b) }
+        save()
+    }
+
+    private func remove(_ b: NoteBlock) {
+        if let s = b.shot { try? FileManager.default.removeItem(at: Self.shotsDir.appendingPathComponent(s.id + ".png")) }
+        withAnimation(Motion.out(0.3)) { blocks.removeAll { $0.id == b.id } }
+        if blocks.isEmpty { blocks = [NoteBlock(kind: .text)] }
+        save()
     }
 
     // MARK: الحفظ
@@ -770,32 +745,31 @@ struct NotesPanel: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        if let d = try? Data(contentsOf: Self.fileURL), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            text = s.text; strokes = s.strokes; shots = s.shots ?? []
-            return
+        if let d = try? Data(contentsOf: Self.fileURL) {
+            if let v2 = try? JSONDecoder().decode(SavedV2.self, from: d) { blocks = v2.blocks }
+            else if let v1 = try? JSONDecoder().decode(SavedV1.self, from: d) {
+                // النسخة السابقة: نص ورسم ولقطات في صفحات منفصلة، تنجمع في صفحة وحدة.
+                if !v1.text.isEmpty { blocks.append(NoteBlock(kind: .text, text: v1.text)) }
+                if !v1.strokes.isEmpty { blocks.append(NoteBlock(kind: .sketch, strokes: v1.strokes)) }
+                for s in v1.shots ?? [] { blocks.append(NoteBlock(kind: .shot, shot: s)) }
+            }
+        } else {
+            // أول مرة: نجمع مسودات الدروس القديمة عشان ما يضيع شي.
+            let files = (try? FileManager.default.contentsOfDirectory(at: DevPaths.notesDir, includingPropertiesForKeys: nil)) ?? []
+            for f in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where f.pathExtension == "json" && f.lastPathComponent != "notes-all.json" {
+                struct Old: Codable { var text: String }
+                guard let d = try? Data(contentsOf: f), let o = try? JSONDecoder().decode(Old.self, from: d), !o.text.isEmpty else { continue }
+                let key = f.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "_", with: "/")
+                let title = model.catalog?.lesson(key: key)?.lesson.title ?? key
+                blocks.append(NoteBlock(kind: .text, text: "— \(title)\n\(o.text)"))
+            }
         }
-        // أول مرة: نجمع مسودات الدروس القديمة في الملاحظات العامة عشان ما يضيع شي.
-        let files = (try? FileManager.default.contentsOfDirectory(at: DevPaths.notesDir, includingPropertiesForKeys: nil)) ?? []
-        var parts: [String] = []
-        for f in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where f.pathExtension == "json" && f.lastPathComponent != "notes-all.json" {
-            struct Old: Codable { var text: String }
-            guard let d = try? Data(contentsOf: f), let o = try? JSONDecoder().decode(Old.self, from: d), !o.text.isEmpty else { continue }
-            let key = f.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "_", with: "/")
-            let title = model.catalog?.lesson(key: key)?.lesson.title ?? key
-            parts.append("— \(title)\n\(o.text)")
-        }
-        text = parts.joined(separator: "\n\n")
+        if blocks.isEmpty { blocks = [NoteBlock(kind: .text)] }
         save()
     }
 
     private func save() {
-        if let d = try? JSONEncoder().encode(Saved(text: text, strokes: strokes, shots: shots)) { try? d.write(to: Self.fileURL, options: .atomic) }
-    }
-
-    private func delete(_ s: NoteShot) {
-        try? FileManager.default.removeItem(at: Self.shotsDir.appendingPathComponent(s.id + ".png"))
-        shots.removeAll { $0.id == s.id }
-        save()
+        if let d = try? JSONEncoder().encode(SavedV2(version: 2, blocks: blocks)) { try? d.write(to: Self.fileURL, options: .atomic) }
     }
 
     /// يصوّر النافذة اللي قدام الطالب (بدون الأدوات العائمة)، والموقع لو مفتوح.
@@ -808,10 +782,67 @@ struct NotesPanel: View {
               let png = rep.representation(using: .png, properties: [:]) else { NSSound.beep(); return }
         let id = UUID().uuidString
         do { try png.write(to: Self.shotsDir.appendingPathComponent(id + ".png")) } catch { NSSound.beep(); return }
-        shots.append(NoteShot(id: id, title: model.shotTitle + "، " + AR.time(Date()), date: Date()))
-        save()
-        tab = 2
-        model.showToast("انحفظت لقطة في الملاحظات")
+        let shot = NoteShot(id: id, title: model.shotTitle + "، " + AR.time(Date()), date: Date())
+        add(NoteBlock(kind: .shot, shot: shot))
+        // سطر فاضي بعد الصورة عشان تكمل كتابة تحتها.
+        add(NoteBlock(kind: .text))
+        model.showToast("انحطت اللقطة في الملاحظات")
+    }
+}
+
+/// رسم داخل صفحة الملاحظات.
+struct SketchBlock: View {
+    @Environment(AppModel.self) private var model
+    @Binding var strokes: [Stroke]
+    var onChange: () -> Void
+    @State private var current: Stroke?
+    @State private var penColor = 0
+    private let pens: [Color] = [Moj.ink, Moj.tealButton, Moj.danger, SubjectStyle.math.solid]
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(pens.indices, id: \.self) { i in
+                    Button { penColor = i } label: {
+                        Circle().fill(pens[i]).frame(width: 16, height: 16)
+                            .overlay(Circle().strokeBorder(pens[i], lineWidth: penColor == i ? 1.5 : 0).padding(-3))
+                            .frame(width: 26, height: 26).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+                Button { if !strokes.isEmpty { strokes.removeLast(); onChange() } } label: {
+                    Image(systemName: "arrow.uturn.backward").font(.system(size: 12)).frame(width: 28, height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(Moj.muted).help("تراجع").disabled(strokes.isEmpty)
+                .padding(.trailing, 26)
+            }
+            Canvas { g, _ in
+                for s in strokes + (current.map { [$0] } ?? []) {
+                    var p = Path()
+                    if let f = s.points.first { p.move(to: f) }
+                    s.points.dropFirst().forEach { p.addLine(to: $0) }
+                    let c = pens[min(max(0, s.color ?? 0), pens.count - 1)]
+                    g.stroke(p, with: .color(c), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                }
+            }
+            .frame(height: 220)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Moj.surface))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    if current == nil { current = Stroke(points: [], color: penColor) }
+                    current?.points.append(v.location)
+                }
+                .onEnded { _ in
+                    if let c = current { strokes.append(c) }
+                    current = nil
+                    onChange()
+                })
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Moj.surfaceSoft))
     }
 }
 

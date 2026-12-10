@@ -219,7 +219,7 @@ public struct CarryOver: Codable, Hashable, Sendable {
     }
 }
 
-/// إعدادات يعدلها الطالب وقت القفل (بحدود)، أو الشخص الثاني بحدود أوسع. nil = القيمة الافتراضية.
+/// إعدادات المذاكرة، يعدلها الشخص الثاني بس. nil = القيمة الافتراضية.
 public struct StudyPrefs: Codable, Hashable, Sendable {
     public var studyMinutes: Double?
     public var shortBreakMinutes: Double?
@@ -243,8 +243,6 @@ public struct StudyPrefs: Codable, Hashable, Sendable {
         public var longEvery: ClosedRange<Int>
         public var maxOffDays: Int
     }
-    /// حدود الطالب: تخلّيه يرتب وقته بدون ما يصير القفل سهل.
-    public static let studentLimits = Limits(study: 25...180, shortBreak: 5...30, longBreak: 15...30, longEvery: 1...4, maxOffDays: 1)
 
     /// أوضاع جاهزة: التركيز العميق (٣ ساعات ثم نص ساعة)، والسريع (٢٥ و٥)، والعادي (القيم الأصلية).
     public enum Mode: String, CaseIterable, Sendable { case normal, deep, quick }
@@ -264,7 +262,6 @@ public struct StudyPrefs: Codable, Hashable, Sendable {
         }
         return nil
     }
-    /// حدود الشخص الثاني.
     public static let guardianLimits = Limits(study: 15...180, shortBreak: 3...45, longBreak: 5...90, longEvery: 1...6, maxOffDays: 3)
 }
 

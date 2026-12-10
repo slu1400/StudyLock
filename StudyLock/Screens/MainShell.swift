@@ -589,13 +589,18 @@ struct SettingsView: View {
     @State private var update: UpdateStatus?
 
     private var guardian: Bool { model.guardianToken.map { model.core?.isSessionValid($0) == true } ?? false }
-    private var limits: StudyPrefs.Limits { guardian ? StudyPrefs.guardianLimits : StudyPrefs.studentLimits }
-    private let sections = ["المذاكرة", "الموسيقى", "المظهر", "التحديثات"]
+    private var limits: StudyPrefs.Limits { StudyPrefs.guardianLimits }
+    /// الطالب: الموسيقى والمظهر والتحديث. إعدادات المذاكرة تنفتح من لوحة الشخص الثاني بس.
+    private let sections = ["الموسيقى", "المظهر", "التحديثات"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("الإعدادات").mojDisplay(26, .bold)
+                Text(model.settingsGuardian ? "إعدادات المذاكرة" : "الإعدادات").mojDisplay(26, .bold)
+                if model.settingsGuardian {
+                    Label("الشخص الثاني", systemImage: "lock.open").mojText(13, .medium, Moj.sandText)
+                        .padding(.horizontal, 10).padding(.vertical, 4).background(Capsule().fill(Moj.sand))
+                }
                 Spacer()
                 Button { close() } label: {
                     Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Moj.muted)
@@ -605,16 +610,23 @@ struct SettingsView: View {
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("إغلاق")
             }
-            Segmented(options: sections.indices.map { ($0, sections[$0]) },
-                      selection: Binding(get: { section }, set: { section = $0 }))
-                .fixedSize()
+            if !model.settingsGuardian {
+                Segmented(options: sections.indices.map { ($0, sections[$0]) },
+                          selection: Binding(get: { section }, set: { section = $0 }))
+                    .fixedSize()
+            }
             ScrollView {
                 Group {
-                    switch section {
-                    case 0: studySection
-                    case 1: musicSection
-                    case 2: AppearanceSettings()
-                    default: updatesSection
+                    if model.settingsGuardian {
+                        if guardian { studySection } else {
+                            Text("انتهت جلسة الشخص الثاني. افتح لوحته من جديد عشان تعدّل.").mojText(15, .regular, Moj.muted)
+                        }
+                    } else {
+                        switch section {
+                        case 0: musicSection
+                        case 1: AppearanceSettings()
+                        default: updatesSection
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -655,8 +667,6 @@ struct SettingsView: View {
                     }
                     .fixedSize()
                 }
-                Text(guardian ? "مفتوحة لوحة الشخص الثاني، فالحدود أوسع." : "الحدود محسوبة عشان القفل يبقى قوي. أكثر منها يعدلها الشخص الثاني وهو فاتح لوحته.")
-                    .mojText(12.5, .regular, Moj.faint).fixedSize(horizontal: false, vertical: true)
             }
             group("أيام المذاكرة", icon: "calendar") {
                 Text("اختر يوم الراحة: ما تنحط عليه دروس في الخطة، وتنقسم على باقي الأيام.").mojText(13.5, .regular, Moj.muted)
@@ -705,7 +715,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 Button("احفظ") { save() }.buttonStyle(.moj(.primary, size: 15, height: 44))
                 if saved { Label("انحفظت، والخطة اتحدثت", systemImage: "checkmark.circle").mojText(13.5, .regular, Moj.tealText).transition(.opacity) }
-                if failed { Text("ما انحفظت. وحدة من القيم برا الحدود.").mojText(13.5, .regular, Moj.danger) }
+                if failed { Text("ما انحفظت. جرّب تفتح لوحة الشخص الثاني من جديد.").mojText(13.5, .regular, Moj.danger) }
             }
         }
     }
@@ -839,7 +849,11 @@ struct SettingsView: View {
         if ok { draft = model.state.prefs ?? p }
     }
 
-    private func close() { withAnimation(Motion.out(0.4)) { model.settingsOpen = false }; model.markTransition() }
+    private func close() {
+        withAnimation(Motion.out(0.4)) { model.settingsOpen = false }
+        if model.settingsGuardian { model.settingsGuardian = false; model.guardianToken = nil }
+        model.markTransition()
+    }
 }
 
 /// «باقي لك اليوم ٣ دروس»: دروس اليوم حسب الخطة، وضغطة تفتح القائمة.

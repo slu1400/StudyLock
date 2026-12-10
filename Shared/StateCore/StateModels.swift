@@ -179,8 +179,16 @@ public struct CoreState: Codable, Sendable {
     public var carryOver: CarryOver?
     /// إعدادات الطالب (البريك وأيام الراحة وبداية المراجعة).
     public var prefs: StudyPrefs?
-    /// كم مرة تأجل البريك الجاي.
+    /// كم مرة تأجل البريك الجاي (قديم، ما يستخدم).
     public var breakPostpones: Int?
+    /// رصيد البريك (ثواني) من البريكات المؤجلة.
+    public var breakBank: Double?
+    /// البريك الحالي من الرصيد: لما يخلص، عداد المذاكرة يكمل من حيث وقف.
+    public var bankBreak: Bool?
+    /// قفل الصلاة الحالي.
+    public var prayerLock: PrayerLock?
+    /// الصلوات اللي انقفل لها اليوم (مفتاح اليوم + اسم الصلاة).
+    public var prayersLocked: [String]?
 
     // الإحصائيات
     public var events: [EventRecord] = []
@@ -219,7 +227,7 @@ public struct CarryOver: Codable, Hashable, Sendable {
     }
 }
 
-/// إعدادات يعدلها الطالب وقت القفل (بحدود)، أو الشخص الثاني بحدود أوسع. nil = القيمة الافتراضية.
+/// إعدادات المذاكرة، يعدلها الشخص الثاني بس. nil = القيمة الافتراضية.
 public struct StudyPrefs: Codable, Hashable, Sendable {
     public var studyMinutes: Double?
     public var shortBreakMinutes: Double?
@@ -243,8 +251,6 @@ public struct StudyPrefs: Codable, Hashable, Sendable {
         public var longEvery: ClosedRange<Int>
         public var maxOffDays: Int
     }
-    /// حدود الطالب: تخلّيه يرتب وقته بدون ما يصير القفل سهل.
-    public static let studentLimits = Limits(study: 25...180, shortBreak: 5...30, longBreak: 15...30, longEvery: 1...4, maxOffDays: 1)
 
     /// أوضاع جاهزة: التركيز العميق (٣ ساعات ثم نص ساعة)، والسريع (٢٥ و٥)، والعادي (القيم الأصلية).
     public enum Mode: String, CaseIterable, Sendable { case normal, deep, quick }
@@ -252,7 +258,7 @@ public struct StudyPrefs: Codable, Hashable, Sendable {
         switch m {
         case .normal: return StudyPrefs()
         case .deep: return StudyPrefs(studyMinutes: 180, shortBreakMinutes: 30, longBreakMinutes: 30, longBreakEvery: 1)
-        case .quick: return StudyPrefs(studyMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakEvery: 4)
+        case .quick: return StudyPrefs(studyMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 5, longBreakEvery: 1)
         }
     }
     /// أي وضع يطابق الإعدادات الحالية (nil = مخصص).
@@ -264,8 +270,23 @@ public struct StudyPrefs: Codable, Hashable, Sendable {
         }
         return nil
     }
-    /// حدود الشخص الثاني.
+    /// حد الطالب: ٥ دقايق بريك لكل ٢٥ دقيقة مذاكرة (البريك الطويل محسوب على دورته كاملة).
+    public static let studentBreakRatio = 5.0 / 25.0
+    public static func withinStudentRatio(study: Double, shortBreak: Double, longBreak: Double, longEvery: Int) -> Bool {
+        let cap = study * studentBreakRatio + 0.001
+        let every = Double(max(1, longEvery))
+        let cycleBreak = shortBreak * (every - 1) + longBreak
+        return study >= 15 && shortBreak <= cap && cycleBreak <= cap * every
+    }
+
     public static let guardianLimits = Limits(study: 15...180, shortBreak: 3...45, longBreak: 5...90, longEvery: 1...6, maxOffDays: 3)
+}
+
+public struct PrayerLock: Codable, Hashable, Sendable {
+    public var prayer: String
+    public var startedAt: Date
+    public var endsAt: Date
+    public init(prayer: String, startedAt: Date, endsAt: Date) { self.prayer = prayer; self.startedAt = startedAt; self.endsAt = endsAt }
 }
 
 public enum DailyGoalKind: String, Codable, Sendable { case lessons, minutes }

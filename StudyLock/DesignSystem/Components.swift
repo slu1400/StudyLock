@@ -55,7 +55,7 @@ extension View {
     }
 }
 
-/// مرور الماوس: ارتفاع نقطتين (٠٫٢ ث).
+/// مرور الماوس: ارتفاع نقطتين (0.2 ث).
 struct HoverLift: ViewModifier {
     var amount: CGFloat = 2
     @State private var over = false
@@ -139,7 +139,7 @@ extension ButtonStyle where Self == MojButtonStyle {
     }
 }
 
-/// زر أيقونة (الأدوات): دائرة ٤٠ بحد رفيع، soft عند المرور، primary عند التفعيل.
+/// زر أيقونة (الأدوات): دائرة 40 بحد رفيع، soft عند المرور، primary عند التفعيل.
 struct IconButton: View {
     var icon: String
     var label: String
@@ -170,7 +170,7 @@ struct IconButton: View {
     }
 }
 
-/// ضغط بنابض ٠٫٩٧ لأي زر بدون شكل.
+/// ضغط بنابض 0.97 لأي زر بدون شكل.
 struct PressScale: ButtonStyle {
     var scale: CGFloat = 0.94
     func makeBody(configuration: Configuration) -> some View {
@@ -180,7 +180,7 @@ struct PressScale: ButtonStyle {
     }
 }
 
-/// أيقونة المادة: مربع زواياه ١٠ بخلفية soft ورمز بلون text.
+/// أيقونة المادة: مربع زواياه 10 بخلفية soft ورمز بلون text.
 struct SubjectIcon: View {
     var subjectId: String?
     var size: CGFloat = 36
@@ -406,7 +406,7 @@ struct AmbientBackground: View {
 
 // MARK: - ظهور العناصر
 
-/// انزلاق ١٦ نقطة + تلاشي (بدون تغبيش).
+/// انزلاق 16 نقطة + تلاشي (بدون تغبيش).
 struct Reveal: ViewModifier {
     var delay: Double = 0
     @State private var shown = false
@@ -599,7 +599,7 @@ struct CenteredHero<Content: View>: View {
 
 // MARK: - لوحة الأرقام (مثل النموذج)
 
-/// زر لوحة الأرقام: زاوية ١٨، خط العناوين، خلفية بلون الخلفية. «تم» بلون الأزرار الرئيسية.
+/// زر لوحة الأرقام: زاوية 18، خط العناوين، خلفية بلون الخلفية. «تم» بلون الأزرار الرئيسية.
 struct KeypadKeyStyle: ButtonStyle {
     enum Kind { case digit, ok, clear }
     var kind: Kind = .digit
@@ -629,7 +629,7 @@ struct KeypadKeyStyle: ButtonStyle {
     }
 }
 
-/// لوحة أرقام ٣×٤: تسعة أرقام، ثم مسح، رقم، تم. الترتيب يجي من برا (مخلوط أو عادي).
+/// لوحة أرقام 3×4: تسعة أرقام، ثم مسح، رقم، تم. الترتيب يجي من برا (مخلوط أو عادي).
 struct Keypad: View {
     var order: [Int]
     var okLabel = "تم"
@@ -707,7 +707,7 @@ struct DigitKeyCatcher: NSViewRepresentable {
     }
 }
 
-/// نقاط إدخال الرقم السري (١٤ نقطة، تعبئة بلون primary).
+/// نقاط إدخال الرقم السري (14 نقطة، تعبئة بلون primary).
 struct PinDots: View {
     var count: Int
     var filled: Int

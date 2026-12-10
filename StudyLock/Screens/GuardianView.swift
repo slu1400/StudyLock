@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// لوحة الشخص الثاني (مثل النموذج): بطاقة صغيرة بعرض ٣٨٠، الرقم السري بلوحة مخلوطة أو كود الطوارئ، ثم الإجراءات.
+/// لوحة الشخص الثاني (مثل النموذج): بطاقة صغيرة بعرض 380، الرقم السري بلوحة مخلوطة أو كود الطوارئ، ثم الإجراءات.
 struct GuardianView: View {
     @Environment(AppModel.self) private var model
     var startWithCode = false
@@ -122,12 +122,12 @@ struct GuardianView: View {
                     Text("إيقاف مؤقت").mojText(13.5, .regular, Moj.muted)
                     Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                         GridRow {
-                            tile("١٥ دقيقة") { pause(15) }
+                            tile("15 دقيقة") { pause(15) }
                             tile("ساعة") { pause(60) }
                         }
                         GridRow {
-                            tile("٣ ساعات") { pause(180) }
-                            tile("لين ٤ الفجر") { pause(max(1, untilFour.timeIntervalSince(model.now) / 60)) }
+                            tile("3 ساعات") { pause(180) }
+                            tile("لين 4 الفجر") { pause(max(1, untilFour.timeIntervalSince(model.now) / 60)) }
                         }
                     }
                     tile("مدة ثانية…") { screen = .pauseCustom }
@@ -140,11 +140,24 @@ struct GuardianView: View {
                 model.showGuardian = false
                 model.onWindowModeChange?()
             }
+            if !model.state.mealsToday.isEmpty && phase != .finished {
+                tile(model.state.phase == .meal ? "ألغِ الأكل ورجّع الوجبة" : "رجّع وجبة أكل (انحسبت بالغلط)") {
+                    if model.guardianDo({ try $0.restoreMeal(token: $1) }) { model.closeGuardian() }
+                }
+            }
             if !model.guardianViaCode {
                 tile("تغيير الرقم السري") { screen = .changePin }
             }
             if !model.state.reports.isEmpty {
                 tile("الأسئلة المبلّغ عنها (\(AR.n(model.state.reports.count)))") { screen = .reports }
+            }
+            if phase != .finished {
+                tile("إعدادات المذاكرة: البريك وأيام الراحة والمراجعة", fill: Moj.mint, color: Moj.tealDeep) {
+                    model.settingsGuardian = true
+                    model.settingsOpen = true
+                    model.showGuardian = false
+                    model.onWindowModeChange?()
+                }
             }
             tile("التحديثات") { screen = .updates }
             AppearanceSettings().padding(.vertical, 6)

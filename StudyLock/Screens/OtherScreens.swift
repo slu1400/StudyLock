@@ -9,7 +9,7 @@ private func hoursWord(_ h: Int) -> String {
     }
 }
 
-/// «يومين و٤ ساعات»، «٣ ساعات و٢٠ دقيقة»، «١٢ دقيقة»
+/// «يومين و4 ساعات»، «3 ساعات و20 دقيقة»، «12 دقيقة»
 private func spanWords(_ seconds: TimeInterval) -> String {
     let total = max(0, Int(seconds / 60))
     let d = total / 1440, h = (total % 1440) / 60, m = total % 60
@@ -148,7 +148,7 @@ struct FinishedView: View {
         let h = seconds / 3600
         if h < 1 { return AR.minutesWord(Int((seconds / 60).rounded())) }
         let r = (h * 2).rounded() / 2
-        return r == r.rounded() ? hoursWord(Int(r)) : AR.digits(String(format: "%.1f", r)).replacingOccurrences(of: ".", with: "٫") + " ساعة"
+        return r == r.rounded() ? hoursWord(Int(r)) : AR.digits(String(format: "%.1f", r)) + " ساعة"
     }
 
     private func tile(_ title: String, _ value: String, icon: String, tint: MojTint) -> some View {
@@ -232,7 +232,7 @@ struct ErrorScreen: View {
     }
 }
 
-/// وضع الليل: بعد ٥ دقائق بدون نشاط، الشاشة تخفت للساعة بس.
+/// وضع الليل: بعد 5 دقائق بدون نشاط، الشاشة تخفت للساعة بس.
 struct NightView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
@@ -242,7 +242,7 @@ struct NightView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     Text(AR.time(ctx.date)).font(MojFont.display(110, .bold)).foregroundStyle(Color(nsColor: NSColor(hex: 0xB9CCCA))).monospacedDigit()
                 }
-                Text("الشاشة خفتت لأن ما فيه نشاط ٥ دقائق، حرّك الماوس عشان ترجع").mojText(15, .regular, Color(nsColor: NSColor(hex: 0x9FB3B1)))
+                Text("الشاشة خفتت لأن ما فيه نشاط 5 دقائق، حرّك الماوس عشان ترجع").mojText(15, .regular, Color(nsColor: NSColor(hex: 0x9FB3B1)))
             }
         }
         .contentShape(Rectangle())
@@ -250,21 +250,170 @@ struct NightView: View {
     }
 }
 
-/// الشاشات الثانية الموصولة: خلفية هادية فيها الساعة والوقت الباقي على البريك.
+/// دور كل شاشة إضافية: ساعة بس، أو الكتاب، أو الشرح (موقع الشرح وChatGPT). ينحفظ لكل شاشة ويبقى ثابت.
+enum ScreenRole: String, CaseIterable {
+    case clock, book, web
+    var title: String {
+        switch self { case .clock: return "ساعة"; case .book: return "الكتاب"; case .web: return "الشرح" }
+    }
+    var symbol: String {
+        switch self { case .clock: return "clock"; case .book: return "book.pages"; case .web: return "play.rectangle" }
+    }
+    static func key(_ screenID: String) -> String { "screenRole.\(screenID)" }
+    static func load(_ screenID: String) -> ScreenRole {
+        UserDefaults.standard.string(forKey: key(screenID)).flatMap(ScreenRole.init(rawValue:)) ?? .clock
+    }
+    static func save(_ r: ScreenRole, _ screenID: String) { UserDefaults.standard.set(r.rawValue, forKey: key(screenID)) }
+}
+
+/// الشاشات الثانية وقت القفل: كل شاشة تختار دورها (كتاب أو شرح أو ساعة) ويبقى محفوظ لها.
 struct SecondaryDisplayView: View {
     @Environment(AppModel.self) private var model
+    var screenID: String = "0"
+    @State private var role: ScreenRole = .clock
+    @State private var pdf = PDFController()
+    @State private var gate: WebGate?
+    @State private var loadedKey: String?
+    @State private var pickerHover = false
+
     var body: some View {
-        ZStack {
+        let ref = model.displayLesson
+        ZStack(alignment: .top) {
             AmbientBackground()
-            VStack(spacing: 14) {
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text(AR.time(ctx.date)).font(MojFont.display(120, .bold)).monospacedDigit()
+            Group {
+                switch role {
+                case .clock: clock.transition(.opacity)
+                case .book: book(ref).transition(.opacity.combined(with: .scale(scale: 0.98)))
+                case .web: web(ref).transition(.opacity.combined(with: .scale(scale: 0.98)))
                 }
-                Text("البريك بعد \(AR.clock(model.core?.breakRemaining ?? 0))").mojText(22, .medium, Moj.inkSecondary)
             }
+            .padding(.top, role == .clock ? 0 : 64)
+            .padding([.horizontal, .bottom], role == .clock ? 0 : 18)
+            picker.padding(.top, 14)
         }
+        .animation(Motion.out(0.45), value: role)
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.mojAmbient, false)
+        .onAppear {
+            role = ScreenRole.load(screenID)
+            load(ref)
+        }
+        .onChange(of: ref?.key) { _, _ in load(model.displayLesson) }
+    }
+
+    private var clock: some View {
+        VStack(spacing: 14) {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(AR.time(ctx.date)).font(MojFont.display(120, .bold)).monospacedDigit()
+            }
+            Text("البريك بعد \(AR.clock(model.core?.breakRemaining ?? 0))").mojText(22, .medium, Moj.inkSecondary)
+            Text("اختر من فوق: هذي الشاشة تصير للكتاب أو للشرح").mojText(14, .regular, Moj.muted).padding(.top, 20)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var picker: some View {
+        HStack(spacing: 4) {
+            ForEach(ScreenRole.allCases, id: \.self) { r in
+                Button {
+                    withAnimation(Motion.spring) { role = r }
+                    ScreenRole.save(r, screenID)
+                } label: {
+                    Label(r.title, systemImage: r.symbol).font(MojFont.text(13.5, role == r ? .semibold : .regular))
+                        .foregroundStyle(role == r ? Moj.onPrimary : Moj.inkSecondary)
+                        .padding(.horizontal, 14).frame(height: 34)
+                        .background {
+                            if role == r { Capsule().fill(Moj.primary).matchedGeometryEffect(id: "pill", in: ns) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressScale(scale: 0.96))
+            }
+            if let ref = model.displayLesson, role != .clock {
+                Divider().frame(height: 20).padding(.horizontal, 6)
+                Text(ref.lesson.title).mojText(13, .regular, Moj.muted).lineLimit(1).padding(.trailing, 10)
+            }
+        }
+        .padding(4)
+        .background(Capsule().fill(Moj.surface).shadow(color: .black.opacity(0.08), radius: 10, y: 3))
+        .opacity(role == .clock || pickerHover ? 1 : 0.55)
+        .onHover { h in withAnimation(Motion.out(0.25)) { pickerHover = h } }
+    }
+
+    @Namespace private var ns
+
+    @ViewBuilder
+    private func book(_ ref: LessonRef?) -> some View {
+        if ref != nil, pdf.lesson != nil {
+            PDFLessonView(controller: pdf, startIndex: pdf.index)
+                .id(loadedKey)
+                .background(Moj.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .mojCard()
+        } else {
+            empty("افتح درس في الشاشة الرئيسية ويطلع كتابه هنا")
+        }
+    }
+
+    @ViewBuilder
+    private func web(_ ref: LessonRef?) -> some View {
+        let url = ref.flatMap { ($0.lesson.explanationURL ?? $0.subject.explanationsURL).flatMap(URL.init(string:)) }
+        if let gate {
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    navButton("arrow.right") { gate.webView?.goBack() }.disabled(!gate.canGoBack)
+                    navButton("arrow.left") { gate.webView?.goForward() }.disabled(!gate.canGoForward)
+                    navButton("arrow.clockwise") { gate.webView?.reload() }
+                    if let url {
+                        Button("صفحة الدرس") { gate.webView?.load(URLRequest(url: url)) }.buttonStyle(.moj(.soft, size: 13.5, height: 34))
+                    }
+                    Button("ChatGPT") { if let u = URL(string: "https://chatgpt.com") { gate.webView?.load(URLRequest(url: u)) } }
+                        .buttonStyle(.moj(.soft, size: 13.5, height: 34))
+                    Spacer()
+                    Text(gate.currentHost).mojText(13, .regular, Moj.muted).environment(\.layoutDirection, .leftToRight)
+                }
+                .padding(10)
+                .background(Moj.surfaceSoft)
+                WebGateView(gate: gate, startURL: url ?? URL(string: "https://chatgpt.com"))
+                    .id(loadedKey)
+            }
+            .background(Moj.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .mojCard()
+        } else {
+            empty("ما فيه مواقع شرح مسموحة")
+        }
+    }
+
+    private func navButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Moj.inkSecondary)
+                .frame(width: 34, height: 34).background(Circle().fill(Moj.surface)).contentShape(Circle())
+        }
+        .buttonStyle(PressScale(scale: 0.92))
+    }
+
+    private func empty(_ text: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: role.symbol).font(.system(size: 34, weight: .light)).foregroundStyle(Moj.faint)
+            Text(text).mojText(16, .regular, Moj.muted)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func load(_ ref: LessonRef?) {
+        guard let ref, ref.key != loadedKey else { return }
+        let doc = model.content?.lessonDocument(ref)
+        pdf.lesson = doc
+        pdf.index = min(model.progress(ref.key).lastPage, max(0, (doc?.document.pageCount ?? 1) - 1))
+        pdf.onActivity = { [weak model] in model?.userActivity() }
+        pdf.onPage = { [weak model] _ in model?.userActivity() }
+        if gate == nil, let catalog = model.catalog {
+            let g = WebGate(navigationDomains: catalog.navigationDomains, resourceDomains: catalog.resourceDomains)
+            g.onVideoActivity = { [weak model] in model?.videoActivity() }
+            gate = g
+        }
+        loadedKey = ref.key
     }
 }
 
@@ -334,6 +483,13 @@ struct TodayView: View {
                 Text("باقي \(AR.daysWord(model.daysLeft)) على موعد النهاية").mojText(14, .regular, Moj.muted)
             }
             Spacer()
+            if model.settings.prayerLockEnabled, let next = PrayerTimes.next(after: model.now) {
+                infoChip("moon.stars", "\(next.prayer.arabic) \(AR.time(next.at, tz: PrayerTimes.riyadhZone))",
+                         "يقفل للصلاة بعد الأذان بـ\(AR.n(Int(model.settings.prayerDelayMinutes))) دقايق")
+            }
+            if let bank = model.core?.breakBank, bank >= 60 {
+                infoChip("cup.and.saucer", "رصيد البريك \(AR.n(Int(bank / 60))) د", "تاخذه من زر البريك فوق متى ما بغيت")
+            }
             HStack(spacing: 8) {
                 Image(systemName: "flame").font(.system(size: 15)).foregroundStyle(Moj.warning.text)
                 VStack(alignment: .leading, spacing: -2) {
@@ -351,6 +507,16 @@ struct TodayView: View {
                 .buttonStyle(.moj(.outline, size: 14, height: 44))
             }
         }
+    }
+
+    private func infoChip(_ symbol: String, _ text: String, _ help: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(MojFont.text(13.5, .medium)).foregroundStyle(Moj.inkSecondary)
+            .padding(.horizontal, 14).frame(height: 44)
+            .background(Capsule().fill(Moj.surface))
+            .overlay(Capsule().strokeBorder(Moj.line, lineWidth: 1))
+            .help(help)
+            .transition(.scale(scale: 0.9).combined(with: .opacity))
     }
 
     // MARK: كمّل من حيث وقفت

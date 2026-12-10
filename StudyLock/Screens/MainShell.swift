@@ -1,7 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// الهيكل الرئيسي (DESIGN-SPEC ١٤): شريط جانبي يمين للمواد، شريط أدوات فوق المحتوى، والمحتوى.
+/// الهيكل الرئيسي: شريط جانبي يمين فيه كل التنقل، شريط علوي بسيط (الدرس، المنهج/الشروحات، البريك)، والمحتوى.
+/// دروس المادة تطلع في لوحة جنب الشريط لما تمر على المادة أو تختارها، وتختفي بعد ما تختار الدرس.
 struct MainShell: View {
     @Environment(AppModel.self) private var model
 
@@ -9,14 +10,14 @@ struct MainShell: View {
         GeometryReader { geo in
             let w = geo.size.width
             let focusing = model.reading && isSubject
-            let compact = w < 900
-            let narrow = w < 700
+            let compact = w < 1000
+            let narrow = w < 760
             HStack(spacing: 0) {
                 if !focusing {
                     AppSidebar(compact: compact)
-                        .frame(width: compact ? 72 : 220)
+                        .frame(width: compact ? 76 : 232)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
-                    Rectangle().fill(Moj.line).frame(width: 1)
+                        .zIndex(2)
                 }
                 VStack(spacing: 0) {
                     if focusing {
@@ -39,7 +40,7 @@ struct MainShell: View {
                                 .transition(.opacity.combined(with: .offset(y: 10)))
                         case .subject(let id):
                             if let s = model.catalog?.subject(id: id) {
-                                SubjectView(subject: s, narrow: narrow || focusing)
+                                SubjectView(subject: s, narrow: true)
                                     .id(id)
                                     .transition(.opacity.combined(with: .offset(y: 10)))
                             }
@@ -54,9 +55,30 @@ struct MainShell: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(maxWidth: .infinity)
+                // لوحة دروس المادة: تطلع من جنب الشريط الجانبي فوق المحتوى.
+                .overlay(alignment: .topLeading) {
+                    if !focusing, let sid = model.flyoutSubject, let s = model.catalog?.subject(id: sid) {
+                        ZStack(alignment: .topLeading) {
+                            // ضغطة برا اللوحة تسكّرها.
+                            Color.black.opacity(model.flyoutPinned ? 0.06 : 0.001)
+                                .contentShape(Rectangle())
+                                .onTapGesture { model.closeFlyout() }
+                                .allowsHitTesting(model.flyoutPinned)
+                            LessonFlyout(subject: s)
+                                .frame(width: 300)
+                                .frame(maxHeight: .infinity, alignment: .top)
+                                .padding(.vertical, 12)
+                                .padding(.leading, 8)
+                                .id(sid)
+                        }
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                        .zIndex(3)
+                    }
+                }
             }
             .animation(Motion.out(0.5), value: compact)
             .animation(Motion.out(0.5), value: focusing)
+            .animation(Motion.spring, value: model.flyoutSubject)
             .animation(Motion.out(0.4), value: model.state.studyPaused)
         }
         .environment(\.mojTint, currentTint)
@@ -73,143 +95,163 @@ struct MainShell: View {
 
 // MARK: - الشريط الجانبي
 
-private let inkTint = MojTint(solid: 0x0B2E33, soft: (0xE3ECEB, 0x1C3A3D), text: (0x0B2E33, 0xE6F2F0))
-
 struct AppSidebar: View {
     @Environment(AppModel.self) private var model
     var compact: Bool
     @Namespace private var ns
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             // الشعار
             HStack(spacing: 10) {
                 MojLogo(size: 32)
                 if !compact {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("موج").mojDisplay(20, .bold)
-                        Text("باقي \(AR.daysWord(model.daysLeft))").mojText(13, .regular, Moj.muted).lineLimit(1)
+                        Text("باقي \(AR.daysWord(model.daysLeft))").mojText(12.5, .regular, Moj.muted).lineLimit(1)
                     }
                     .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-            .padding(.horizontal, compact ? 0 : 6)
-            .padding(.top, 18).padding(.bottom, 18)
+            .padding(.horizontal, compact ? 0 : 8)
+            .padding(.top, 18).padding(.bottom, 16)
             .help("باقي \(AR.daysWord(model.daysLeft))")
 
-            navRow(icon: "sun.max", title: "اليوم", tab: .today, badge: nil)
-                .padding(.bottom, 8)
-            if !compact {
-                Text("المواد").mojText(13, .medium, Moj.muted).padding(.horizontal, 10).padding(.bottom, 2)
+            let left = model.core?.dailyPlan()?.today.count ?? 0
+            navRow(icon: "sun.max", title: "اليوم", on: model.tab == .today, badge: left > 0 ? "\(AR.n(left)) باقية" : nil) {
+                model.flyoutSubject = nil
+                model.select(tab: .today)
             }
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(Array(model.selectedSubjects.enumerated()), id: \.element.id) { i, s in
-                        subjectRow(s).reveal(Motion.stagger(i, base: 0.05))
-                    }
+            .padding(.bottom, 6)
+
+            sectionLabel("المواد")
+            VStack(spacing: 2) {
+                ForEach(Array(model.selectedSubjects.enumerated()), id: \.element.id) { i, s in
+                    subjectRow(s).reveal(Motion.stagger(i, base: 0.04))
                 }
             }
-            .scrollIndicators(.never)
-            .frame(maxHeight: CGFloat(model.selectedSubjects.count) * 56 + 4)
 
-            Rectangle().fill(Moj.line).frame(height: 1).padding(.vertical, 10).padding(.horizontal, 8)
-
-            navRow(icon: "chart.bar.xaxis", title: "تقدمي", tab: .progress, badge: nil)
-            navRow(icon: "arrow.triangle.2.circlepath", title: "أخطائي", tab: .mistakes,
-                   badge: model.state.mistakes.isEmpty ? nil : (model.state.mistakes.count, model.dueCount > 0))
-            navRow(icon: "star", title: "المفضلة", tab: .favorites, badge: nil)
+            divider
+            navRow(icon: "chart.bar", title: "تقدمي", on: model.tab == .progress) { go(.progress) }
+            navRow(icon: "arrow.uturn.backward.circle", title: "أخطائي", on: model.tab == .mistakes,
+                   badge: model.state.mistakes.isEmpty ? nil : AR.n(model.state.mistakes.count), alert: model.dueCount > 0) { go(.mistakes) }
+            navRow(icon: "star", title: "المفضلة", on: model.tab == .favorites) { go(.favorites) }
+            navRow(icon: "magnifyingglass", title: "بحث", on: model.searchOpen, hint: "⌘F") {
+                withAnimation(Motion.out(0.4)) { model.searchOpen.toggle() }
+                model.markTransition()
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            navRow(icon: "gearshape", title: "الإعدادات", on: model.settingsOpen) {
+                model.flyoutSubject = nil
+                withAnimation(Motion.out(0.4)) { model.settingsOpen = true }
+                model.markTransition()
+            }
 
             Spacer(minLength: 12)
 
             StatusCluster(vertical: compact)
                 .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-            let gear = compact ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))
-            gear {
-                IconButton(icon: "gearshape", label: "الإعدادات", on: model.settingsOpen, size: 36) {
-                    withAnimation(Motion.out(0.4)) { model.settingsOpen = true }
-                    model.markTransition()
-                }
-                IconButton(icon: "lock", label: "لوحة الشخص الثاني", size: 36) {
-                    model.showGuardian = true; model.onWindowModeChange?()
-                }
-                if !compact { Spacer() }
-            }
-            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-            .padding(.bottom, 14)
+                .padding(.bottom, 14)
         }
-        .padding(.horizontal, compact ? 8 : 12)
+        .padding(.horizontal, compact ? 10 : 12)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Moj.surface.opacity(0.7))
+        .background(Moj.surface.opacity(0.75))
+        .overlay(alignment: .leading) { Rectangle().fill(Moj.line).frame(width: 1) }
     }
 
-    private func isOn(_ tab: AppModel.Tab) -> Bool { model.tab == tab }
+    private func go(_ t: AppModel.Tab) {
+        model.flyoutSubject = nil
+        model.select(tab: t)
+    }
 
-    private func rowBackground(_ on: Bool, tint: MojTint) -> some View {
+    private var divider: some View {
+        Rectangle().fill(Moj.line).frame(height: 1).padding(.vertical, 10).padding(.horizontal, 8)
+    }
+
+    @ViewBuilder private func sectionLabel(_ t: String) -> some View {
+        if !compact {
+            Text(t).mojText(12.5, .medium, Moj.faint).padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 4)
+        }
+    }
+
+    private func selection(_ on: Bool, _ tint: MojTint) -> some View {
         ZStack {
             if on {
-                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tint.soft)
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint.soft)
                     .matchedGeometryEffect(id: "sel", in: ns)
             }
         }
     }
 
     private func subjectRow(_ s: Subject) -> some View {
-        let on = isOn(.subject(s.id))
+        let on = model.tab == .subject(s.id)
+        let open = model.flyoutSubject == s.id
         let t = SubjectStyle.tint(s.id)
         let f = model.subjectFraction(s)
-        return Button { model.select(tab: .subject(s.id)) } label: {
+        return Button {
+            model.select(tab: .subject(s.id))
+            model.flyoutPinned = true
+            model.flyoutSubject = s.id
+        } label: {
             HStack(spacing: 10) {
-                SubjectIcon(subjectId: s.id, size: compact ? 36 : 32, filled: on)
+                SubjectIcon(subjectId: s.id, size: compact ? 36 : 30, filled: on)
                 if !compact {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(s.name).font(MojFont.text(15, on ? .semibold : .regular))
-                            .foregroundStyle(on ? t.text : Moj.ink).lineLimit(1)
-                        if !s.hasTests { Text("بدون اختبارات").mojText(13, .regular, Moj.muted).lineLimit(1) }
-                    }
+                    Text(s.name).font(MojFont.text(15, on ? .semibold : .regular))
+                        .foregroundStyle(on ? t.text : Moj.ink).lineLimit(1)
                     Spacer(minLength: 4)
-                    ProgressRing(fraction: f, tint: t)
+                    ProgressRing(fraction: f, tint: t, size: 20, lineWidth: 2.5)
+                    Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(open ? t.text : Moj.faint)
+                        .offset(x: open ? -3 : 0)
+                        .animation(Motion.spring, value: open)
                 }
             }
-            .padding(.horizontal, compact ? 0 : 8).padding(.vertical, 8)
+            .padding(.horizontal, compact ? 0 : 8).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-            .background(rowBackground(on, tint: t))
+            .background(selection(on, t))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(open && !on ? Moj.surfaceSoft : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(SidebarRowStyle())
+        .onHover { h in model.hoverSubject(s.id, h) }
         .help(s.name)
         .accessibilityLabel("\(s.name)، \(AR.percent(f * 100))")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func navRow(icon: String, title: String, tab: AppModel.Tab, badge: (Int, Bool)?) -> some View {
-        let on = isOn(tab)
-        return Button { model.select(tab: tab) } label: {
+    private func navRow(icon: String, title: String, on: Bool, badge: String? = nil, alert: Bool = false,
+                        hint: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: icon).font(.system(size: 15, weight: on ? .semibold : .regular))
-                    .foregroundStyle(on ? Moj.onPrimary : Moj.inkSecondary)
-                    .frame(width: compact ? 36 : 32, height: compact ? 36 : 32)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Moj.primary : Moj.surfaceSoft))
+                    .symbolRenderingMode(.hierarchical)
+                    .symbolVariant(on ? .fill : .none)
+                    .symbolEffect(.bounce, value: on)
+                    .foregroundStyle(on ? Moj.tealText : Moj.inkSecondary)
+                    .frame(width: compact ? 36 : 30, height: compact ? 36 : 30)
                     .overlay(alignment: .topTrailing) {
-                        if compact, let badge, badge.1 {
-                            Circle().fill(Moj.error.solid).frame(width: 9, height: 9).offset(x: 2, y: -2)
+                        if compact && (alert || badge != nil) {
+                            Circle().fill(alert ? Moj.error.solid : Moj.tealButton).frame(width: 8, height: 8).offset(x: 2, y: -1)
                         }
                     }
                 if !compact {
                     Text(title).font(MojFont.text(15, on ? .semibold : .regular)).foregroundStyle(Moj.ink)
                     Spacer(minLength: 4)
                     if let badge {
-                        Text(AR.n(badge.0)).font(MojFont.text(13, .medium))
-                            .foregroundStyle(badge.1 ? Color.white : Moj.error.text)
-                            .padding(.horizontal, 8).frame(minWidth: 24, minHeight: 22)
-                            .background(Capsule().fill(badge.1 ? Moj.error.solid : Moj.error.soft))
+                        Text(badge).font(MojFont.text(12, .medium))
+                            .foregroundStyle(alert ? Color.white : Moj.inkSecondary)
+                            .padding(.horizontal, 8).frame(minHeight: 20)
+                            .background(Capsule().fill(alert ? Moj.error.solid : Moj.track))
                             .contentTransition(.numericText())
+                    } else if let hint {
+                        Text(hint).font(.system(size: 11, weight: .medium)).foregroundStyle(Moj.faint)
                     }
                 }
             }
-            .padding(.horizontal, compact ? 0 : 8).padding(.vertical, 6)
+            .padding(.horizontal, compact ? 0 : 8).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-            .background(rowBackground(on, tint: inkTint))
+            .background(selection(on, inkTint))
             .contentShape(Rectangle())
         }
         .buttonStyle(SidebarRowStyle())
@@ -219,7 +261,25 @@ struct AppSidebar: View {
     }
 }
 
-/// صف الشريط الجانبي: تظليل خفيف عند المرور وضغط بنابض.
+private let inkTint = MojTint(solid: 0x0B2E33, soft: (0xE6EEED, 0x1C3A3D), text: (0x0B2E33, 0xE6F2F0))
+
+/// دروس المادة: تطلع جنب الشريط الجانبي، وتختفي بعد ما تختار درس أو تطلع منها.
+struct LessonFlyout: View {
+    @Environment(AppModel.self) private var model
+    let subject: Subject
+
+    var body: some View {
+        LessonSidebar(subject: subject, currentKey: model.currentLessonKey(subject: subject))
+            .environment(\.mojTint, SubjectStyle.tint(subject.id))
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Moj.surface))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Moj.line, lineWidth: 1))
+            .shadow(color: Moj.ink.opacity(0.16), radius: 24, x: 0, y: 12)
+            .onHover { h in model.hoverFlyout(h) }
+            .onExitCommand { model.flyoutSubject = nil }
+    }
+}
+
 struct SidebarRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { RowBody(configuration: configuration) }
     private struct RowBody: View {
@@ -248,7 +308,7 @@ struct AppearanceSettings: View {
             Label("خط العناوين", systemImage: "textformat").mojText(13, .medium, Moj.muted).padding(.top, 6)
             Segmented(options: [(MojPrefs.FontSet.a, "مستدير"), (.b, "مستدير أكثر"), (.c, "بسيط")],
                       selection: Binding(get: { prefs.fontSet }, set: { prefs.setFontSet($0) }))
-            Text("السرعة والتسارع ١٢٣").font(MojFont.display(22, .semibold)).foregroundStyle(Moj.ink)
+            Text("السرعة والتسارع 123").font(MojFont.display(22, .semibold)).foregroundStyle(Moj.ink)
                 .padding(.top, 2)
             Label("حجم الخط", systemImage: "textformat.size").mojText(13, .medium, Moj.muted).padding(.top, 6)
             Segmented(options: [(MojPrefs.TextSize.normal, "عادي"), (.large, "كبير"), (.larger, "أكبر")],
@@ -265,51 +325,29 @@ struct AppearanceSettings: View {
 
 // MARK: - شريط الأدوات
 
+// MARK: - الشريط العلوي
+
+/// ثلاث أشياء بس: اسم الدرس، المنهج/الشروحات، والبريك (وخياراته من ضغطة عليه).
 struct Toolbar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.mojTint) private var tint
     var narrow = false
-    @State private var showLessons = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            title.frame(maxWidth: .infinity, alignment: .leading)
+        ZStack {
+            HStack(spacing: 12) {
+                title.frame(maxWidth: .infinity, alignment: .leading)
+                BreakCapsule()
+            }
             if isSubject {
                 Segmented(options: [(AppModel.StudyMode.pdf, "المنهج"), (.web, "الشروحات")],
                           selection: Binding(get: { model.mode }, set: { model.mode = $0 }), useTint: true)
                     .fixedSize()
                     .id(tint.solidHex)
             }
-            HStack(spacing: 8) {
-                IconButton(icon: "magnifyingglass", label: "بحث في الدروس والأسئلة", on: model.searchOpen) {
-                    withAnimation(Motion.out(0.4)) { model.searchOpen.toggle() }
-                    model.markTransition()
-                }
-                .keyboardShortcut("f", modifiers: .command)
-                if !narrow { TodayPlanChip() }
-                ToolsMenuButton()
-                if model.state.phase == .studying && model.state.studyPaused != true {
-                    IconButton(icon: "pause.circle", label: "وقفت مذاكرة") { model.stopStudying() }
-                }
-                MealButton()
-                if model.state.phase == .studying && model.core?.canPostponeBreak == true {
-                    Button { model.postponeBreak() } label: {
-                        Label("أجّل", systemImage: "clock.arrow.circlepath").font(MojFont.text(13.5, .medium))
-                            .foregroundStyle(Moj.tealText)
-                            .padding(.horizontal, 12).frame(height: 40)
-                            .background(Capsule().fill(Moj.mint)).contentShape(Capsule())
-                    }
-                    .buttonStyle(PressScale(scale: 0.96))
-                    .help("أجّل البريك \(AR.minutesWord(Int(StateEngine.postponeMinutes)))، مرتين بالكثير")
-                    .transition(.scale.combined(with: .opacity))
-                }
-                BreakCapsule()
-            }
-            .fixedSize()
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 24)
-        .frame(height: 72)
+        .frame(height: 68)
     }
 
     private var isSubject: Bool { if case .subject = model.tab { return true }; return false }
@@ -319,14 +357,17 @@ struct Toolbar: View {
         case .subject(let id):
             if let s = model.catalog?.subject(id: id) {
                 let ref = model.currentLessonKey(subject: s).flatMap { model.catalog?.lesson(key: $0) }
-                Button { if narrow { showLessons.toggle() } } label: {
+                Button {
+                    model.flyoutPinned = true
+                    model.flyoutSubject = model.flyoutSubject == id ? nil : id
+                } label: {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {
                             Text(s.name).foregroundStyle(tint.text)
                             if let ref { Text("/").foregroundStyle(Moj.faint); Text(ref.unit.title).foregroundStyle(Moj.muted) }
-                            if narrow { Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Moj.muted) }
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Moj.faint)
                         }
-                        .font(MojFont.text(13))
+                        .font(MojFont.text(12.5))
                         .lineLimit(1)
                         Text(ref?.lesson.title ?? s.name).font(MojFont.display(21, .semibold)).foregroundStyle(Moj.ink)
                             .lineLimit(1).minimumScaleFactor(0.75)
@@ -335,13 +376,7 @@ struct Toolbar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .allowsHitTesting(narrow)
-                .popover(isPresented: $showLessons, arrowEdge: .bottom) {
-                    LessonSidebar(subject: s, currentKey: model.currentLessonKey(subject: s))
-                        .frame(width: 300, height: 520)
-                        .environment(\.layoutDirection, .rightToLeft)
-                        .environment(\.mojTint, SubjectStyle.tint(s.id))
-                }
+                .help("دروس \(s.name)")
                 .id("title-" + (ref?.key ?? id))
                 .transition(.opacity.combined(with: .offset(y: 6)))
             }
@@ -357,10 +392,12 @@ struct Toolbar: View {
     }
 }
 
-/// «البريك بعد ٢٤:١٠» مع المد (يمتلئ من اليمين في RTL).
+/// «البريك بعد 24:10» مع المد (يمتلئ من اليمين في RTL).
 struct BreakCapsule: View {
     @Environment(AppModel.self) private var model
     @State private var beat = false
+    @State private var open = false
+    @State private var hover = false
 
     var body: some View {
         let core = model.core
@@ -376,16 +413,25 @@ struct BreakCapsule: View {
             if idle { return ("العداد متوقف", "ما فيه نشاط") }
             return (model.core?.nextBreakIsLong == true ? "البريك الطويل بعد" : "البريك بعد", AR.clock(remaining))
         }()
+        let hasOptions = model.core?.canPostponeBreak == true
+        Button { open.toggle() } label: {
         HStack(spacing: 10) {
             Image(systemName: "cup.and.saucer").font(.system(size: 15, weight: .regular)).foregroundStyle(Moj.tealText)
             VStack(alignment: .leading, spacing: -2) {
-                Text(title).mojText(13, .regular, Moj.muted).lineLimit(1)
+                Text(title).mojText(12.5, .regular, Moj.muted).lineLimit(1)
                 Text(value).font(MojFont.display(20, .semibold)).monospacedDigit().foregroundStyle(Moj.ink).lineLimit(1)
                     .contentTransition(.numericText(countsDown: true))
                     .animation(.easeOut(duration: 0.3), value: value)
             }
+            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Moj.muted)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(hasOptions ? Moj.mint : Moj.surfaceSoft))
+                .rotationEffect(.degrees(open ? 180 : 0))
+                .overlay(alignment: .topTrailing) {
+                    if hasOptions { Circle().fill(Moj.tealButton).frame(width: 7, height: 7).offset(x: 1, y: -1) }
+                }
         }
-        .padding(.horizontal, 16).padding(.vertical, 6)
+        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 6)
         .frame(minWidth: 132, minHeight: 48, alignment: .leading)
         .background {
             GeometryReader { g in
@@ -404,7 +450,108 @@ struct BreakCapsule: View {
             if lastMinute && n % 5 == 0 { beat = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { beat = false } }
         }
         .fixedSize()
-        .accessibilityElement(children: .combine)
+        .offset(y: hover ? -1 : 0)
+        .shadow(color: Moj.ink.opacity(hover ? 0.10 : 0), radius: 10, y: 4)
+        .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale(scale: 0.97))
+        .onHover { hover = $0 }
+        .animation(.easeOut(duration: 0.18), value: hover)
+        .animation(Motion.spring, value: open)
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            BreakMenu { open = false }.environment(\.layoutDirection, .rightToLeft)
+        }
+        .accessibilityLabel("\(title) \(value)، خيارات البريك")
+    }
+}
+
+/// خيارات البريك: وقفت مذاكرة، الأكل، تأجيل البريك للرصيد، وبريك من الرصيد.
+struct BreakMenu: View {
+    @Environment(AppModel.self) private var model
+    var dismiss: () -> Void
+
+    var body: some View {
+        let core = model.core
+        let bank = Int(((core?.breakBank ?? 0) / 60).rounded(.down))
+        let studying = model.state.phase == .studying
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(core?.nextBreakIsLong == true ? "البريك الجاي طويل" : "البريك الجاي قصير").mojText(15, .semibold)
+                let mins = Int(core?.nextBreakIsLong == true ? model.settings.longBreakMinutes : model.settings.shortBreakMinutes)
+                Text("\(AR.minutesWord(mins)) بعد كل \(AR.minutesWord(Int(model.settings.studyMinutes))) مذاكرة").mojText(13, .regular, Moj.muted)
+            }
+            .padding(.bottom, 6)
+            if studying {
+                if model.state.studyPaused == true {
+                    row("play.fill", "رجعت أذاكر", "العداد يرجع يشتغل") { model.resumeStudying() }
+                } else {
+                    row("pause.fill", "وقفت مذاكرة", "العداد يوقف لين ترجع") { model.stopStudying() }
+                }
+            }
+            meal
+            if core?.canPostponeBreak == true {
+                row("clock.arrow.circlepath", "أجّل البريك للرصيد", "دقايقه تنضاف لرصيدك وتاخذها بعدين", tint: true) { model.postponeBreak() }
+            }
+            if studying && bank >= 1 {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("رصيدك \(AR.minutesWord(bank))", systemImage: "cup.and.saucer.fill").mojText(14, .medium, Moj.tealText)
+                        Spacer()
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(Array(Set([5, 10, 15, bank].filter { $0 >= 1 && $0 <= bank })).sorted(), id: \.self) { m in
+                            Button(m == bank ? "كله \(AR.n(m)) د" : "\(AR.n(m)) د") { dismiss(); model.takeBankBreak(minutes: Double(m)) }
+                                .buttonStyle(.moj(.soft, size: 13.5, height: 34))
+                        }
+                    }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Moj.mint.opacity(0.5)))
+            }
+            if let g = model.state.hourGoal {
+                Rectangle().fill(Moj.line).frame(height: 1).padding(.vertical, 4)
+                Label("هدف الساعة: \(AR.n(min(g.readPages, g.targetPages))) من \(AR.n(g.targetPages)) صفحات", systemImage: g.achieved ? "checkmark.seal" : "target")
+                    .mojText(13, .regular, g.achieved ? Moj.tealText : Moj.muted)
+            }
+        }
+        .padding(16)
+        .frame(width: 320)
+    }
+
+    @ViewBuilder private var meal: some View {
+        let a = model.mealAvailability
+        let remaining = max(0, model.settings.mealsPerDay - model.state.mealsToday.count)
+        let (enabled, note): (Bool, String) = {
+            switch a {
+            case .available: return (true, "باقي \(AR.n(remaining)) اليوم، \(AR.minutesWord(Int(model.settings.mealMinutes)))")
+            case .waitUntil(let d): return (false, "متاح بعد \(AR.clock(d.timeIntervalSince(model.now)))")
+            case .noneLeftToday: return (false, "خلصت مرات اليوم")
+            case .notNow: return (false, "مو الحين")
+            }
+        }()
+        row("fork.knife", "وقت الأكل", note, enabled: enabled) { model.mealConfirm = true }
+    }
+
+    private func row(_ icon: String, _ title: String, _ sub: String, enabled: Bool = true, tint: Bool = false,
+                     action: @escaping () -> Void) -> some View {
+        Button { dismiss(); action() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(tint ? Moj.onPrimary : Moj.inkSecondary)
+                    .frame(width: 34, height: 34)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint ? Moj.tealButton : Moj.surfaceSoft))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).mojText(14.5, .medium)
+                    Text(sub).mojText(12.5, .regular, Moj.muted).lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding(6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarRowStyle())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
     }
 }
 
@@ -419,7 +566,7 @@ struct MealButton: View {
         let (enabled, note): (Bool, String?) = {
             switch a {
             case .available: return (true, nil)
-            case .waitUntil(let d): return (false, "بعد " + AR.clock(d.timeIntervalSince(model.now)).replacingOccurrences(of: ":٠٠", with: ""))
+            case .waitUntil(let d): return (false, "بعد " + AR.clock(d.timeIntervalSince(model.now)).replacingOccurrences(of: ":00", with: ""))
             case .noneLeftToday: return (false, "بكرة")
             case .notNow: return (false, nil)
             }
@@ -474,83 +621,6 @@ struct MealConfirmView: View {
     }
 }
 
-// MARK: - الأدوات تحت زر واحد
-
-/// زر «الأدوات»: الحاسبة والملاحظات والقوانين والموسيقى ووضع التركيز، بدل خمس أزرار في الشريط.
-struct ToolsMenuButton: View {
-    @Environment(AppModel.self) private var model
-    @State private var open = false
-
-    var body: some View {
-        let anyOpen = model.floats.values.contains { $0.open }
-        IconButton(icon: "square.grid.2x2", label: "الأدوات", on: open || anyOpen) { open.toggle() }
-            .popover(isPresented: $open, arrowEdge: .bottom) {
-                ToolsGrid { open = false }
-                    .environment(\.layoutDirection, .rightToLeft)
-            }
-    }
-}
-
-struct ToolsGrid: View {
-    @Environment(AppModel.self) private var model
-    var dismiss: () -> Void
-
-    private var subjectId: String? { if case .subject(let id) = model.tab { return id }; return nil }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("الأدوات").mojText(13, .medium, Moj.muted)
-            LazyVGrid(columns: [GridItem(.fixed(118), spacing: 8), GridItem(.fixed(118), spacing: 8)], spacing: 8) {
-                tile(.calculator)
-                tile(.notes)
-                tile(.formulas)
-                tile(.music)
-                if subjectId != nil {
-                    toolTile(icon: "arrow.up.left.and.arrow.down.right", title: "وضع التركيز", on: model.reading) {
-                        model.focus = true; dismiss()
-                    }
-                }
-                if model.state.phase == .studying {
-                    toolTile(icon: "pause.circle", title: model.state.studyPaused == true ? "رجعت أذاكر" : "وقفت مذاكرة",
-                             on: model.state.studyPaused == true) {
-                        if model.state.studyPaused == true { model.resumeStudying() } else { model.stopStudying() }
-                        dismiss()
-                    }
-                }
-            }
-            Text("الأدوات تتحرك بالسحب من عنوانها، وتصغر لأيقونة، وتبقى فوق كل شي").mojText(12.5, .regular, Moj.faint)
-                .frame(width: 244, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(16)
-    }
-
-    private func tile(_ t: FloatTool) -> some View {
-        toolTile(icon: t.icon, title: t.title, on: model.floats[t]?.open ?? false) {
-            model.toggleTool(t)
-            dismiss()
-        }
-    }
-
-    private func toolTile(icon: String, title: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(on ? Moj.onPrimary : Moj.tealText)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(on ? Moj.primary : Moj.mint))
-                Text(title).mojText(13.5, on ? .medium : .regular).lineLimit(1)
-            }
-            .frame(width: 118, height: 92)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Moj.surfaceSoft))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(PressScale(scale: 0.96))
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
 /// وضع التركيز: شريط صغير فوق الملف أو الموقع، فيه البريك وزر الخروج.
 struct FocusExitBar: View {
     @Environment(AppModel.self) private var model
@@ -559,7 +629,6 @@ struct FocusExitBar: View {
         HStack(spacing: 10) {
             Image(systemName: "scope").font(.system(size: 14)).foregroundStyle(Moj.tealText)
             Text("وضع التركيز").mojText(14, .medium)
-            ToolsMenuButton()
             BreakCapsule()
             Button { model.focus = false } label: {
                 Label("اطلع من التركيز", systemImage: "arrow.down.right.and.arrow.up.left")
@@ -589,13 +658,18 @@ struct SettingsView: View {
     @State private var update: UpdateStatus?
 
     private var guardian: Bool { model.guardianToken.map { model.core?.isSessionValid($0) == true } ?? false }
-    private var limits: StudyPrefs.Limits { guardian ? StudyPrefs.guardianLimits : StudyPrefs.studentLimits }
-    private let sections = ["المذاكرة", "الموسيقى", "المظهر", "التحديثات"]
+    private var limits: StudyPrefs.Limits { StudyPrefs.guardianLimits }
+    /// الطالب: الموسيقى والمظهر والتحديث. إعدادات المذاكرة تنفتح من لوحة الشخص الثاني بس.
+    private let sections = ["البريك", "الموسيقى", "المظهر", "التحديثات", "الشخص الثاني"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("الإعدادات").mojDisplay(26, .bold)
+                Text(model.settingsGuardian ? "إعدادات المذاكرة" : "الإعدادات").mojDisplay(26, .bold)
+                if model.settingsGuardian {
+                    Label("الشخص الثاني", systemImage: "lock.open").mojText(13, .medium, Moj.sandText)
+                        .padding(.horizontal, 10).padding(.vertical, 4).background(Capsule().fill(Moj.sand))
+                }
                 Spacer()
                 Button { close() } label: {
                     Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Moj.muted)
@@ -605,16 +679,25 @@ struct SettingsView: View {
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("إغلاق")
             }
-            Segmented(options: sections.indices.map { ($0, sections[$0]) },
-                      selection: Binding(get: { section }, set: { section = $0 }))
-                .fixedSize()
+            if !model.settingsGuardian {
+                Segmented(options: sections.indices.map { ($0, sections[$0]) },
+                          selection: Binding(get: { section }, set: { section = $0 }))
+                    .fixedSize()
+            }
             ScrollView {
                 Group {
-                    switch section {
-                    case 0: studySection
-                    case 1: musicSection
-                    case 2: AppearanceSettings()
-                    default: updatesSection
+                    if model.settingsGuardian {
+                        if guardian { studySection(guardian: true) } else {
+                            Text("انتهت جلسة الشخص الثاني. افتح لوحته من جديد عشان تعدّل.").mojText(15, .regular, Moj.muted)
+                        }
+                    } else {
+                        switch section {
+                        case 0: studySection(guardian: false)
+                        case 1: musicSection
+                        case 2: AppearanceSettings()
+                        case 3: updatesSection
+                        default: guardianSection
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -630,15 +713,20 @@ struct SettingsView: View {
 
     // MARK: المذاكرة
 
-    private var studySection: some View {
+    private func studySection(guardian: Bool) -> some View {
         let s = model.settings
+        let st = draft.studyMinutes ?? s.studyMinutes
+        let untouched = draft.studyMinutes == nil && draft.shortBreakMinutes == nil && draft.longBreakMinutes == nil && draft.longBreakEvery == nil
+        let within = untouched || StudyPrefs.withinStudentRatio(study: st, shortBreak: draft.shortBreakMinutes ?? s.shortBreakMinutes,
+                                                   longBreak: draft.longBreakMinutes ?? s.longBreakMinutes,
+                                                   longEvery: draft.longBreakEvery ?? s.longBreakEvery)
         return VStack(alignment: .leading, spacing: 18) {
             group("البريك", icon: "cup.and.saucer") {
                 let current = draft.mode
                 HStack(spacing: 8) {
                     modeTile(.normal, "عادي", "\(AR.n(Int(model.core?.catalogSettings.studyMinutes ?? 50))) د ثم بريك", on: current == .normal)
-                    modeTile(.deep, "تركيز عميق", "٣ ساعات ثم نص ساعة", on: current == .deep)
-                    modeTile(.quick, "سريع", "٢٥ د ثم ٥ د", on: current == .quick)
+                    modeTile(.deep, "تركيز عميق", "3 ساعات ثم نص ساعة", on: current == .deep)
+                    modeTile(.quick, "سريع", "25 د ثم 5 د", on: current == .quick)
                 }
                 if current == nil { Text("مخصص").mojText(13, .medium, Moj.muted) }
                 stepper("مدة المذاكرة قبل البريك", value: draft.studyMinutes ?? s.studyMinutes, range: limits.study, step: 5) { draft.studyMinutes = $0 }
@@ -655,9 +743,13 @@ struct SettingsView: View {
                     }
                     .fixedSize()
                 }
-                Text(guardian ? "مفتوحة لوحة الشخص الثاني، فالحدود أوسع." : "الحدود محسوبة عشان القفل يبقى قوي. أكثر منها يعدلها الشخص الثاني وهو فاتح لوحته.")
-                    .mojText(12.5, .regular, Moj.faint).fixedSize(horizontal: false, vertical: true)
+                if !guardian {
+                    Label(within ? "الحد: 5 دقايق بريك لكل 25 دقيقة مذاكرة" : "فوق الحد: 5 دقايق بريك لكل 25 دقيقة مذاكرة",
+                          systemImage: within ? "checkmark.circle" : "exclamationmark.circle")
+                        .mojText(13, .regular, within ? Moj.muted : Moj.danger)
+                }
             }
+            if guardian {
             group("أيام المذاكرة", icon: "calendar") {
                 Text("اختر يوم الراحة: ما تنحط عليه دروس في الخطة، وتنقسم على باقي الأيام.").mojText(13.5, .regular, Moj.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -692,7 +784,7 @@ struct SettingsView: View {
                     let hi = p.deadline
                     if lo < hi {
                         DatePicker("من يوم", selection: $reviewDate, in: lo...hi, displayedComponents: .date)
-                            .environment(\.locale, Locale(identifier: "ar"))
+                            .environment(\.locale, Locale(identifier: "ar@numbers=latn"))
                             .font(MojFont.text(14.5))
                         let days = max(0, Int(ceil(hi.timeIntervalSince(reviewDate) / 86400)))
                         Text("الدروس الباقية تنقسم لين \(AR.date(reviewDate, style: "EEEE d MMMM"))، وبعدها \(AR.daysWord(days)) مراجعة لين موعد النهاية.")
@@ -702,10 +794,14 @@ struct SettingsView: View {
                     }
                 }
             }
+            } else {
+                Label("أيام الراحة وتاريخ المراجعة يعدلها الشخص الثاني من لوحته", systemImage: "lock").mojText(13, .regular, Moj.muted)
+            }
             HStack(spacing: 10) {
                 Button("احفظ") { save() }.buttonStyle(.moj(.primary, size: 15, height: 44))
+                    .disabled(!guardian && !within)
                 if saved { Label("انحفظت، والخطة اتحدثت", systemImage: "checkmark.circle").mojText(13.5, .regular, Moj.tealText).transition(.opacity) }
-                if failed { Text("ما انحفظت. وحدة من القيم برا الحدود.").mojText(13.5, .regular, Moj.danger) }
+                if failed { Text(model.settingsGuardian ? "ما انحفظت. جرّب تفتح لوحة الشخص الثاني من جديد." : "ما انحفظت. تأكد إن البريك داخل الحد.").mojText(13.5, .regular, Moj.danger) }
             }
         }
     }
@@ -774,6 +870,21 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: الشخص الثاني
+
+    private var guardianSection: some View {
+        group("لوحة الشخص الثاني", icon: "lock.shield") {
+            Text("الإيقاف المؤقت، وأيام الراحة وتاريخ المراجعة، وتعديل التقدم، والرقم السري، وإلغاء الفترة. تحتاج رقمه السري.")
+                .mojText(14, .regular, Moj.muted).fixedSize(horizontal: false, vertical: true)
+            Button {
+                close()
+                model.showGuardian = true
+                model.onWindowModeChange?()
+            } label: { Label("افتح لوحة الشخص الثاني", systemImage: "lock.open") }
+            .buttonStyle(.moj(.primary, size: 15, height: 44))
+        }
+    }
+
     // MARK: أدوات
 
     private func group<C: View>(_ title: String, icon: String, @ViewBuilder _ content: () -> C) -> some View {
@@ -834,62 +945,20 @@ struct SettingsView: View {
             cal.timeZone = period.timeZone
             p.reviewFrom = cal.startOfDay(for: reviewDate)
         } else { p.reviewFrom = nil }
+        if !model.settingsGuardian {
+            // الطالب: البريك بس.
+            p.reviewFrom = model.state.prefs?.reviewFrom
+            p.offWeekdays = model.state.prefs?.offWeekdays
+        }
         let ok = model.setPrefs(p)
         withAnimation(Motion.out(0.3)) { saved = ok; failed = !ok }
         if ok { draft = model.state.prefs ?? p }
     }
 
-    private func close() { withAnimation(Motion.out(0.4)) { model.settingsOpen = false }; model.markTransition() }
-}
-
-/// «باقي لك اليوم ٣ دروس»: دروس اليوم حسب الخطة، وضغطة تفتح القائمة.
-struct TodayPlanChip: View {
-    @Environment(AppModel.self) private var model
-    @State private var open = false
-
-    var body: some View {
-        if let plan = model.core?.dailyPlan(), plan.remaining > 0 {
-            let left = plan.today.count
-            Button { open.toggle() } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: left == 0 ? "checkmark.seal" : "list.bullet").font(.system(size: 13))
-                    Text(left == 0 ? "خلّصت اليوم" : "باقي اليوم \(AR.n(left))").font(MojFont.text(13.5, .medium)).lineLimit(1)
-                }
-                .foregroundStyle(left == 0 ? Moj.tealText : Moj.ink)
-                .padding(.horizontal, 12).frame(height: 40)
-                .background(Capsule().fill(left == 0 ? Moj.mint : Moj.surface))
-                .overlay(Capsule().strokeBorder(Moj.line, lineWidth: left == 0 ? 0 : 1))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(PressScale(scale: 0.96))
-            .help("دروس اليوم حسب الخطة")
-            .popover(isPresented: $open, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("دروس اليوم حسب الخطة").mojText(15, .semibold)
-                    if left == 0 {
-                        Text(plan.isOffDay ? "اليوم يوم راحة في خطتك" : "خلّصت نصيب اليوم، أي درس زيادة يخفف بكرة").mojText(13.5, .regular, Moj.tealText)
-                    }
-                    ForEach(plan.today, id: \.self) { k in
-                        if let ref = model.catalog?.lesson(key: k) {
-                            Button { open = false; model.mode = .pdf; model.open(lessonKey: k) } label: {
-                                HStack(spacing: 10) {
-                                    SubjectIcon(subjectId: ref.subject.id, size: 24)
-                                    Text(ref.lesson.title).mojText(14).lineLimit(1)
-                                    Spacer()
-                                    Text(ref.subject.name).mojText(12.5, .regular, SubjectStyle.tint(ref.subject.id).text)
-                                }
-                                .padding(.horizontal, 10).padding(.vertical, 7)
-                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Moj.surfaceSoft))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PressScale(scale: 0.98))
-                        }
-                    }
-                }
-                .padding(16)
-                .frame(width: 320)
-                .environment(\.layoutDirection, .rightToLeft)
-            }
-        }
+    private func close() {
+        withAnimation(Motion.out(0.4)) { model.settingsOpen = false }
+        if model.settingsGuardian { model.settingsGuardian = false; model.guardianToken = nil }
+        model.markTransition()
     }
 }
+

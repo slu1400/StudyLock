@@ -49,6 +49,10 @@ public enum GuardRequest: Codable, Sendable {
     /// إعدادات الطالب (البريك، أيام الراحة، بداية المراجعة). الرمز اختياري: معه حدود الشخص الثاني.
     case setPrefs(StudyPrefs, token: String?)
     case postponeBreak
+    case takeBankBreak(minutes: Double)
+    case finishPrayer
+    case undoMeal
+    case restoreMeal(token: String)
 }
 
 public enum GuardPayload: Codable, Sendable {

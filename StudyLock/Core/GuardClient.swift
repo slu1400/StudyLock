@@ -50,7 +50,7 @@ final class GuardClient {
         }
     }
 
-    /// يرجع true لو الحارس ما رد أكثر من ١٠ ثواني.
+    /// يرجع true لو الحارس ما رد أكثر من 10 ثواني.
     var guardLost: Bool { mode == .remote && Date().timeIntervalSince(lastContact) > 10 }
 
     // MARK: - كل ثانية
@@ -242,6 +242,15 @@ final class GuardClient {
     var canPostponeBreak: Bool { engine.canPostponeBreak }
     var catalogSettings: StudySettings { engine.catalog.settings }
     func postponeBreak() throws { if mode == .local { try engine.postponeBreak() } else { try send(.postponeBreak) } }
+    var breakBank: TimeInterval { engine.breakBank }
+    var canFinishPrayer: Bool { engine.canFinishPrayer }
+    func takeBankBreak(minutes: Double) throws { if mode == .local { try engine.takeBankBreak(minutes: minutes) } else { try send(.takeBankBreak(minutes: minutes)) } }
+    var canUndoMeal: Bool { engine.canUndoMeal }
+    func undoMeal() throws { if mode == .local { try engine.undoMeal() } else { try send(.undoMeal) } }
+    func restoreMeal(token: String) throws {
+        if mode == .local { try engine.restoreMeal(token: token) } else { try send(.restoreMeal(token: token)) }
+    }
+    func finishPrayer() throws { if mode == .local { try engine.finishPrayer() } else { try send(.finishPrayer) } }
 
     func setPrefs(_ p: StudyPrefs, token: String?) throws {
         if mode == .local { try engine.setPrefs(p, token: token) } else { try send(.setPrefs(p, token: token)) }

@@ -502,3 +502,86 @@ extension StateEngine {
         }
     }
 }
+
+
+// MARK: - أوقات الصلاة (الرياض، تقويم أم القرى)
+
+public enum Prayer: String, CaseIterable, Sendable {
+    case fajr, dhuhr, asr, maghrib, isha
+    public var arabic: String {
+        switch self { case .fajr: return "الفجر"; case .dhuhr: return "الظهر"; case .asr: return "العصر"; case .maghrib: return "المغرب"; case .isha: return "العشاء" }
+    }
+}
+
+/// حساب فلكي بدون إنترنت. أم القرى: الفجر ١٨٫٥ درجة، والعشاء بعد المغرب بساعة ونص (ساعتين في رمضان).
+public enum PrayerTimes {
+    public static let riyadh = (lat: 24.7136, lon: 46.6753)
+    public static let riyadhZone = TimeZone(identifier: "Asia/Riyadh") ?? TimeZone(secondsFromGMT: 3 * 3600)!
+
+    /// أوقات صلوات اليوم اللي فيه `date` (بتوقيت الرياض).
+    public static func times(on date: Date, lat: Double = riyadh.lat, lon: Double = riyadh.lon,
+                             zone: TimeZone = riyadhZone) -> [Prayer: Date] {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        let c = cal.dateComponents([.year, .month, .day], from: date)
+        guard let y = c.year, let m = c.month, let d = c.day,
+              let midnight = cal.date(from: DateComponents(year: y, month: m, day: d)) else { return [:] }
+        let tz = Double(zone.secondsFromGMT(for: midnight)) / 3600
+        let jd = julian(y, m, d) - lon / (15 * 24)
+        func rad(_ x: Double) -> Double { x * .pi / 180 }
+        func deg(_ x: Double) -> Double { x * 180 / .pi }
+        func fix(_ a: Double, _ b: Double) -> Double { let r = a - b * floor(a / b); return r < 0 ? r + b : r }
+        func sun(_ t: Double) -> (decl: Double, eqt: Double) {
+            let D = jd + t - 2451545.0
+            let g = fix(357.529 + 0.98560028 * D, 360)
+            let q = fix(280.459 + 0.98564736 * D, 360)
+            let L = fix(q + 1.915 * sin(rad(g)) + 0.020 * sin(rad(2 * g)), 360)
+            let e = 23.439 - 0.00000036 * D
+            let RA = fix(deg(atan2(cos(rad(e)) * sin(rad(L)), cos(rad(L)))) / 15, 24)
+            let decl = deg(asin(sin(rad(e)) * sin(rad(L))))
+            let eqt = q / 15 - RA
+            return (decl, eqt - 24 * (eqt / 24).rounded())
+        }
+        func noon(_ t: Double) -> Double { fix(12 - sun(t).eqt, 24) }
+        /// الوقت (بالساعات) لما تكون الشمس بزاوية `angle` تحت الأفق.
+        func sunAngle(_ angle: Double, _ t: Double, ccw: Bool) -> Double {
+            let decl = sun(t).decl
+            let v = (-sin(rad(angle)) - sin(rad(decl)) * sin(rad(lat))) / (cos(rad(decl)) * cos(rad(lat)))
+            let T = deg(acos(max(-1, min(1, v)))) / 15
+            return noon(t) + (ccw ? -T : T)
+        }
+        func asr(_ t: Double) -> Double {
+            let decl = sun(t).decl
+            let angle = -deg(atan(1 / (1 + tan(rad(abs(lat - decl))))))
+            return sunAngle(angle, t, ccw: false)
+        }
+        let fajr = sunAngle(18.5, 5.0 / 24, ccw: true)
+        let dhuhr = noon(12.0 / 24) + 1.0 / 60
+        let asrT = asr(13.0 / 24)
+        let maghrib = sunAngle(0.833, 18.0 / 24, ccw: false)
+        let hijri = Calendar(identifier: .islamicUmmAlQura).component(.month, from: date)
+        let isha = maghrib + (hijri == 9 ? 2.0 : 1.5)
+        func at(_ h: Double) -> Date {
+            let local = h + tz - lon / 15
+            return midnight.addingTimeInterval((local * 3600).rounded())
+        }
+        return [.fajr: at(fajr), .dhuhr: at(dhuhr), .asr: at(asrT), .maghrib: at(maghrib), .isha: at(isha)]
+    }
+
+    private static func julian(_ y: Int, _ m: Int, _ d: Int) -> Double {
+        var Y = Double(y), M = Double(m)
+        if M <= 2 { Y -= 1; M += 12 }
+        let A = floor(Y / 100), B = 2 - A + floor(A / 4)
+        return floor(365.25 * (Y + 4716)) + floor(30.6001 * (M + 1)) + Double(d) + B - 1524.5
+    }
+
+    /// الصلاة الجاية من `now` (تدور لبكرة لو خلصت صلوات اليوم).
+    public static func next(after now: Date) -> (prayer: Prayer, at: Date)? {
+        for offset in 0...1 {
+            let day = now.addingTimeInterval(Double(offset) * 86400)
+            let t = times(on: day)
+            for p in Prayer.allCases { if let d = t[p], d > now { return (p, d) } }
+        }
+        return nil
+    }
+}

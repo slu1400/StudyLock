@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// ألوان «موج» (النسخة ٢ من DESIGN-SPEC): أساس هادي + لون لكل مادة + ألوان حالات واضحة.
+/// ألوان «موج» (النسخة 2 من DESIGN-SPEC): أساس هادي + لون لكل مادة + ألوان حالات واضحة.
 /// قواعد: لا تدرجات، لا ظل ملوّن، لا بنفسجي/نيلي/وردي. نص أبيض فقط فوق `solid`.
 enum Moj {
     // الأساس
@@ -69,7 +69,7 @@ struct MojTint: Equatable {
     var solid: Color { Moj.fixed(solidHex) }
     var soft: Color { Moj.dyn(softHex.0, softHex.1) }
     var text: Color { Moj.dyn(textHex.0, textHex.1) }
-    /// رغوة الموج: solid أفتح ٣٠٪ (خلطة ثابتة مع الأبيض، مو تدرج).
+    /// رغوة الموج: solid أفتح 30% (خلطة ثابتة مع الأبيض، مو تدرج).
     var foam: Color {
         let c = NSColor(hex: solidHex)
         return Color(nsColor: c.blended(withFraction: 0.32, of: .white) ?? c)

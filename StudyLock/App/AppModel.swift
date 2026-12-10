@@ -442,6 +442,10 @@ final class AppModel {
 
     // MARK: لوحة دروس المادة (تطلع جنب الشريط الجانبي)
 
+    /// الشريط الجانبي مصغّر لشريط ضيق (أيقونات المواد والحالة والوقت). ينحفظ.
+    var sidebarRail: Bool = UserDefaults.standard.bool(forKey: "sidebarRail") {
+        didSet { UserDefaults.standard.set(sidebarRail, forKey: "sidebarRail") }
+    }
     var flyoutSubject: String?
     /// انفتحت بضغطة (تبقى لين تختار درس أو تضغط برا)، مو بمرور الماوس.
     var flyoutPinned = false

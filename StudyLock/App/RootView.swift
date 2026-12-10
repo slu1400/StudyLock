@@ -106,6 +106,9 @@ struct RootView: View {
         case .none: EmptyView()
         }
         if model.isNight { NightView().transition(.opacity) }
+        if model.state.prayerLock != nil && model.state.phase.isLocked {
+            PrayerView().transition(.opacity)
+        }
         if model.state.phase == .studying && model.state.idlePromptAt != nil && model.test == nil && !model.showGuardian {
             Color.black.opacity(0.4).ignoresSafeArea()
             PresencePrompt().transition(.scale(scale: 0.96).combined(with: .opacity))

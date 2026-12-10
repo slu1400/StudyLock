@@ -138,6 +138,7 @@ public final class StateEngine {
             finish(.deadlineReached)
             return
         }
+        if state.phase == .studying || state.phase == .testing { checkPrayer() }
         switch state.phase {
         case .studying, .testing:
             let counted = countedSeconds(delta: delta)
@@ -161,10 +162,11 @@ public final class StateEngine {
 
     /// كم ثانية من آخر delta تنحسب مذاكرة:
     /// - «وقفت مذاكرة» أو سؤال «لسه تذاكر؟» مفتوح: ولا ثانية.
-    /// - الشاشة مطفية أو الجهاز مقفل: كلها، لحد أقصى من وقت ما انطفت.
+    /// - الشاشة مطفية أو الجهاز مقفل: يوقف من لحظة ما انطفت (المذاكرة كلها على الجهاز).
     /// - غير كذا: لين ١٠ دقائق من آخر استجابة، وبعدها يطلع السؤال ويوقف العداد.
     private func countedSeconds(delta: TimeInterval) -> TimeInterval {
-        guard delta > 0, state.studyPaused != true, state.idlePromptAt == nil, let last = state.lastActivityAt else { return 0 }
+        guard delta > 0, state.studyPaused != true, state.idlePromptAt == nil, state.prayerLock == nil,
+              let last = state.lastActivityAt else { return 0 }
         let start = now.addingTimeInterval(-delta)
         let windowEnd: Date
         if let off = state.screenOffAt {
@@ -176,11 +178,55 @@ public final class StateEngine {
         return max(0, min(delta, min(now, windowEnd).timeIntervalSince(start)))
     }
 
+    // MARK: - الصلاة
+
+    /// يبدأ قفل الصلاة لو حان وقتها (مو وسط اختبار)، وينهيه لما تخلص مدته.
+    private func checkPrayer() {
+        if let lock = state.prayerLock {
+            if now >= lock.endsAt { endPrayerLock() }
+            return
+        }
+        guard settings.prayerLockEnabled, state.phase == .studying, state.activeTest == nil else { return }
+        let times = PrayerTimes.times(on: now)
+        let delay = settings.prayerDelayMinutes * 60
+        for p in Prayer.allCases {
+            guard let adhan = times[p] else { continue }
+            let start = adhan.addingTimeInterval(delay)
+            let key = state.dayKey + "-" + p.rawValue
+            guard now >= start, now < adhan.addingTimeInterval(settings.prayerWindowMinutes * 60),
+                  !(state.prayersLocked ?? []).contains(key) else { continue }
+            commitIfActive()
+            state.prayersLocked = Array(((state.prayersLocked ?? []) + [key]).suffix(20))
+            state.prayerLock = PrayerLock(prayer: p.rawValue, startedAt: now, endsAt: now.addingTimeInterval(settings.prayerLockMinutes * 60))
+            state.idlePromptAt = nil
+            save()
+            return
+        }
+    }
+
+    private func endPrayerLock() {
+        state.prayerLock = nil
+        state.lastActivityAt = now
+        state.pendingStatsSeconds = 0
+        save()
+    }
+
+    /// زر «صليت»: يطلع بعد كم دقيقة من بداية القفل.
+    public var canFinishPrayer: Bool {
+        guard let lock = state.prayerLock else { return false }
+        return now >= lock.startedAt.addingTimeInterval(settings.prayerDoneAfterMinutes * 60)
+    }
+
+    public func finishPrayer() throws {
+        guard canFinishPrayer else { throw EngineError.notAllowedNow }
+        endPrayerLock()
+    }
+
     // MARK: - الحضور: «وقفت مذاكرة» و«لسه تذاكر؟» والشاشة المطفية
 
     /// العداد واقف (وقفت مذاكرة، أو السؤال مفتوح، أو ما فيه استجابة).
     public var isCountingPaused: Bool {
-        if state.studyPaused == true || state.idlePromptAt != nil { return true }
+        if state.studyPaused == true || state.idlePromptAt != nil || state.prayerLock != nil { return true }
         guard let last = state.lastActivityAt else { return true }
         if let off = state.screenOffAt { return now >= max(off, last).addingTimeInterval(settings.screenOffMaxMinutes * 60) }
         return now.timeIntervalSince(last) >= settings.presenceIdleMinutes * 60
@@ -445,7 +491,13 @@ public final class StateEngine {
     }
 
     private func returnFromAway() {
-        let wasBreak = state.phase == .shortBreak || state.phase == .longBreak
+        let fromBank = state.bankBreak == true
+        if fromBank, let end = state.awayEndsAt, end > now {
+            // رجعت قبل ما يخلص بريك الرصيد: الباقي يرجع للرصيد.
+            state.breakBank = min(Self.maxBankSeconds, breakBank + end.timeIntervalSince(now))
+        }
+        state.bankBreak = nil
+        let wasBreak = (state.phase == .shortBreak || state.phase == .longBreak) && !fromBank
         closeOpenAwayEvent()
         state.awayStartedAt = nil
         state.awayEndsAt = nil
@@ -455,7 +507,6 @@ public final class StateEngine {
         state.pendingStatsSeconds = 0
         if wasBreak {
             state.studySecondsSinceBreak = 0
-            state.breakPostpones = nil
             startHourGoal()
         }
         save()
@@ -484,39 +535,60 @@ public final class StateEngine {
     }
 
     /// «رجعني للمذاكرة» و«خلّصت أكلي».
-    // MARK: تأجيل البريك
+    // MARK: تأجيل البريك ورصيده
 
-    public static let postponeMinutes: Double = 10
-    public static let maxPostpones = 2
+    /// أقصى رصيد بريك (ثواني).
+    public static let maxBankSeconds: Double = 60 * 60
 
-    /// يتأجل البريك لو باقي عليه ٥ دقايق أو أقل، أو في أول دقيقتين منه. مرتين بالكثير لكل بريك.
+    public var breakBank: TimeInterval { state.breakBank ?? 0 }
+
+    /// البريك الجاي (أو اللي بدأ للتو) يتأجل وينضاف لرصيدك: قبله بخمس دقايق، أو في أول دقيقتين منه.
     public var canPostponeBreak: Bool {
-        guard (state.breakPostpones ?? 0) < Self.maxPostpones else { return false }
+        guard breakBank < Self.maxBankSeconds else { return false }
         switch state.phase {
-        case .studying: return breakRemaining <= 5 * 60 && state.studyPaused != true
-        case .shortBreak, .longBreak: return state.awayStartedAt.map { now.timeIntervalSince($0) <= 120 } ?? false
+        case .studying: return breakRemaining <= 5 * 60 && state.studyPaused != true && state.prayerLock == nil
+        case .shortBreak, .longBreak:
+            return state.bankBreak != true && (state.awayStartedAt.map { now.timeIntervalSince($0) <= 120 } ?? false)
         default: return false
         }
     }
 
     public func postponeBreak() throws {
         guard canPostponeBreak else { throw EngineError.notAllowedNow }
-        let extra = Self.postponeMinutes * 60
+        var add: TimeInterval
         if state.phase == .studying {
-            state.studySecondsSinceBreak = max(0, state.studySecondsSinceBreak - extra)
+            // نعدّ البريك كأنه صار (عشان ترتيب البريك الطويل)، ودقايقه للرصيد.
+            commitIfActive()
+            state.breaksToday += 1
+            let long = state.breaksToday % max(1, settings.longBreakEvery) == 0
+            add = (long ? settings.longBreakMinutes : settings.shortBreakMinutes) * 60
         } else {
-            // البريك بدأ للتو: نلغيه ونرجع للمذاكرة، والبريك يجي بعد ١٠ دقايق.
-            if let i = state.events.lastIndex(where: { [.shortBreak, .longBreak].contains($0.kind) && $0.end == nil }) { state.events.remove(at: i) }
-            state.breaksToday = max(0, state.breaksToday - 1)
+            add = max(0, state.awayEndsAt?.timeIntervalSince(now) ?? 0)
+            closeOpenAwayEvent()
             state.awayStartedAt = nil
             state.awayEndsAt = nil
             state.phase = .studying
             state.lastActivityAt = now
             state.idlePromptAt = nil
-            state.studySecondsSinceBreak = max(0, settings.studyMinutes * 60 - extra)
+            state.pendingStatsSeconds = 0
         }
+        state.studySecondsSinceBreak = 0
         state.breakDue = false
-        state.breakPostpones = (state.breakPostpones ?? 0) + 1
+        state.breakBank = min(Self.maxBankSeconds, breakBank + add)
+        startHourGoal()
+        save()
+    }
+
+    /// بريك من الرصيد، متى ما بغيت. بعده عداد المذاكرة يكمل من حيث وقف.
+    public func takeBankBreak(minutes: Double) throws {
+        let secs = minutes * 60
+        guard state.phase == .studying, state.activeTest == nil, state.prayerLock == nil,
+              minutes >= 1, secs <= breakBank + 1 else { throw EngineError.notAllowedNow }
+        commitIfActive()
+        state.breakBank = max(0, breakBank - secs)
+        state.phase = .shortBreak
+        state.bankBreak = true
+        beginAway(kind: .shortBreak, minutes: minutes)
         save()
     }
 
@@ -788,15 +860,31 @@ public final class StateEngine {
         save()
     }
 
-    /// إعدادات المذاكرة (البريك وأيام الراحة وبداية المراجعة): الشخص الثاني بس.
+    /// إعدادات المذاكرة. البريك يعدله الطالب بحد: ٥ دقايق بريك لكل ٢٥ دقيقة مذاكرة.
+    /// أيام الراحة وبداية المراجعة (وأي شي برا الحد) للشخص الثاني بس.
     public func setPrefs(_ prefs: StudyPrefs, token: String? = nil) throws {
-        guard let token else { throw EngineError.unauthorized }
-        _ = try check(token)
+        var guardian = false
+        if let token { _ = try check(token); guardian = true }
         let lim = StudyPrefs.guardianLimits
         let old = state.prefs ?? StudyPrefs()
         func ok<T: Comparable>(_ v: T?, _ r: ClosedRange<T>) -> Bool { v.map { r.contains($0) } ?? true }
         guard ok(prefs.studyMinutes, lim.study), ok(prefs.shortBreakMinutes, lim.shortBreak),
               ok(prefs.longBreakMinutes, lim.longBreak), ok(prefs.longBreakEvery, lim.longEvery) else { throw EngineError.notAllowedNow }
+        let touchesBreaks = prefs.studyMinutes != nil || prefs.shortBreakMinutes != nil || prefs.longBreakMinutes != nil || prefs.longBreakEvery != nil
+        if !guardian {
+            guard Set(prefs.offWeekdays ?? []) == Set(old.offWeekdays ?? []), prefs.reviewFrom == old.reviewFrom else {
+                throw EngineError.unauthorized
+            }
+            var m = catalog.settings
+            if let v = prefs.studyMinutes { m.studyMinutes = v }
+            if let v = prefs.shortBreakMinutes { m.shortBreakMinutes = v }
+            if let v = prefs.longBreakMinutes { m.longBreakMinutes = v }
+            if let v = prefs.longBreakEvery { m.longBreakEvery = v }
+            guard !touchesBreaks || StudyPrefs.withinStudentRatio(study: m.studyMinutes, shortBreak: m.shortBreakMinutes,
+                                                longBreak: m.longBreakMinutes, longEvery: m.longBreakEvery) else {
+                throw EngineError.notAllowedNow
+            }
+        }
         let off = Array(Set(prefs.offWeekdays ?? [])).filter { (1...7).contains($0) }.sorted()
         if off.count > lim.maxOffDays && off != (old.offWeekdays ?? []).sorted() { throw EngineError.notAllowedNow }
         if let r = prefs.reviewFrom, let p = state.period {

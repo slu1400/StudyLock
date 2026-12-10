@@ -27,7 +27,15 @@ public struct StudySettings: Codable, Hashable, Sendable {
     /// بعد كم دقيقة بدون أي استجابة يطلع سؤال «لسه تذاكر؟» ويوقف حسبان المذاكرة.
     public var presenceIdleMinutes: Double = 10
     /// أقصى وقت ينحسب والشاشة مطفية أو الجهاز مقفل، بعده يوقف العداد.
-    public var screenOffMaxMinutes: Double = 120
+    public var screenOffMaxMinutes: Double = 0
+    /// قفل الصلاة: بعد الأذان بكذا دقيقة يقفل كل شي ويقول «روح صلّ».
+    public var prayerLockEnabled: Bool = true
+    public var prayerDelayMinutes: Double = 10
+    public var prayerLockMinutes: Double = 20
+    /// زر «صليت» يطلع بعد كذا دقيقة.
+    public var prayerDoneAfterMinutes: Double = 7
+    /// لو فاتت (بريك أو اختبار)، القفل يصير لو باقي ضمن كذا دقيقة من الأذان.
+    public var prayerWindowMinutes: Double = 45
 
     public init() {}
 
@@ -58,6 +66,11 @@ public struct StudySettings: Codable, Hashable, Sendable {
         nightIdleMinutes = try v(.nightIdleMinutes, d.nightIdleMinutes)
         presenceIdleMinutes = try v(.presenceIdleMinutes, d.presenceIdleMinutes)
         screenOffMaxMinutes = try v(.screenOffMaxMinutes, d.screenOffMaxMinutes)
+        prayerLockEnabled = try v(.prayerLockEnabled, d.prayerLockEnabled)
+        prayerDelayMinutes = try v(.prayerDelayMinutes, d.prayerDelayMinutes)
+        prayerLockMinutes = try v(.prayerLockMinutes, d.prayerLockMinutes)
+        prayerDoneAfterMinutes = try v(.prayerDoneAfterMinutes, d.prayerDoneAfterMinutes)
+        prayerWindowMinutes = try v(.prayerWindowMinutes, d.prayerWindowMinutes)
     }
 
     /// بداية اليوم بالثواني من منتصف الليل (٤ الفجر = ١٤٤٠٠).

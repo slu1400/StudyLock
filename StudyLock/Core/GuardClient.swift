@@ -242,6 +242,10 @@ final class GuardClient {
     var canPostponeBreak: Bool { engine.canPostponeBreak }
     var catalogSettings: StudySettings { engine.catalog.settings }
     func postponeBreak() throws { if mode == .local { try engine.postponeBreak() } else { try send(.postponeBreak) } }
+    var breakBank: TimeInterval { engine.breakBank }
+    var canFinishPrayer: Bool { engine.canFinishPrayer }
+    func takeBankBreak(minutes: Double) throws { if mode == .local { try engine.takeBankBreak(minutes: minutes) } else { try send(.takeBankBreak(minutes: minutes)) } }
+    func finishPrayer() throws { if mode == .local { try engine.finishPrayer() } else { try send(.finishPrayer) } }
 
     func setPrefs(_ p: StudyPrefs, token: String?) throws {
         if mode == .local { try engine.setPrefs(p, token: token) } else { try send(.setPrefs(p, token: token)) }

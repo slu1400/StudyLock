@@ -131,7 +131,7 @@ struct AwayCapsuleView: View {
                     }
                 default:
                     if model.core?.canPostponeBreak == true {
-                        capButton("أجّل البريك \(AR.minutesWord(Int(StateEngine.postponeMinutes)))") { model.postponeBreak() }
+                        capButton("أجّل للرصيد") { model.postponeBreak() }
                     }
                     capButton("رجعني للمذاكرة") { model.endAwayEarly() }
                 }
@@ -220,5 +220,79 @@ struct StudyPausedBanner: View {
         }
         .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Moj.pause.soft))
+    }
+}
+
+// MARK: - الصلاة
+
+/// «روح صلّ»: يقفل كل شي بعد الأذان بعشر دقايق، والمذاكرة والبريك واقفين.
+struct PrayerView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let lock = model.state.prayerLock
+        let name = lock.flatMap { Prayer(rawValue: $0.prayer)?.arabic } ?? "الصلاة"
+        ZStack {
+            Moj.fixed(0x0B2E33).ignoresSafeArea()
+            VStack(spacing: 20) {
+                Image(systemName: "moon.stars").font(.system(size: 44, weight: .light)).foregroundStyle(.white.opacity(0.9))
+                Text("روح صلّ").font(MojFont.display(64, .bold)).foregroundStyle(.white)
+                Text("أذّن \(name). الجهاز مقفل والعدادات واقفة لين ترجع.").mojText(18, .regular, .white.opacity(0.8))
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    let left = max(0, (lock?.endsAt ?? ctx.date).timeIntervalSince(ctx.date))
+                    VStack(spacing: 16) {
+                        Text(AR.clock(left)).font(MojFont.display(40, .semibold)).monospacedDigit().foregroundStyle(.white)
+                            .contentTransition(.numericText(countsDown: true))
+                        if model.core?.canFinishPrayer == true {
+                            Button { model.finishPrayer() } label: { Label("صليت", systemImage: "checkmark") }
+                                .buttonStyle(.moj(.onDark, size: 17, height: 52))
+                                .transition(.scale.combined(with: .opacity))
+                        } else if let lock {
+                            let wait = max(0, lock.startedAt.addingTimeInterval(model.settings.prayerDoneAfterMinutes * 60).timeIntervalSince(ctx.date))
+                            Text("زر «صليت» يطلع بعد \(AR.clock(wait))").mojText(14, .regular, .white.opacity(0.6))
+                        }
+                    }
+                    .animation(Motion.out(0.4), value: model.core?.canFinishPrayer == true)
+                }
+            }
+            .padding(40)
+        }
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+}
+
+/// رصيد البريك: تاخذ منه متى ما بغيت.
+struct BreakBankButton: View {
+    @Environment(AppModel.self) private var model
+    @State private var open = false
+
+    var body: some View {
+        let bank = Int(((model.core?.breakBank ?? 0) / 60).rounded(.down))
+        if bank >= 1 && model.state.phase == .studying {
+            Button { open.toggle() } label: {
+                Label("رصيد \(AR.n(bank)) د", systemImage: "cup.and.saucer.fill").font(MojFont.text(13.5, .medium))
+                    .foregroundStyle(Moj.tealText)
+                    .padding(.horizontal, 12).frame(height: 40)
+                    .background(Capsule().fill(Moj.mint)).contentShape(Capsule())
+            }
+            .buttonStyle(PressScale(scale: 0.96))
+            .help("رصيد البريك من البريكات المؤجلة")
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("خذ بريك من رصيدك").mojText(15, .semibold)
+                    Text("رصيدك \(AR.minutesWord(bank)). بعد البريك، عداد المذاكرة يكمل من حيث وقف.").mojText(13, .regular, Moj.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        ForEach(Array(Set([5, 10, 15, bank].filter { $0 >= 1 && $0 <= bank })).sorted(), id: \.self) { m in
+                            Button(m == bank ? "كله (\(AR.n(m)) د)" : "\(AR.n(m)) د") { open = false; model.takeBankBreak(minutes: Double(m)) }
+                                .buttonStyle(.moj(.soft, size: 13.5, height: 36))
+                        }
+                    }
+                }
+                .padding(16)
+                .frame(width: 300)
+                .environment(\.layoutDirection, .rightToLeft)
+            }
+        }
     }
 }

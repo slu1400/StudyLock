@@ -292,6 +292,7 @@ struct Toolbar: View {
                     IconButton(icon: "pause.circle", label: "وقفت مذاكرة") { model.stopStudying() }
                 }
                 MealButton()
+                BreakBankButton()
                 if model.state.phase == .studying && model.core?.canPostponeBreak == true {
                     Button { model.postponeBreak() } label: {
                         Label("أجّل", systemImage: "clock.arrow.circlepath").font(MojFont.text(13.5, .medium))
@@ -300,7 +301,7 @@ struct Toolbar: View {
                             .background(Capsule().fill(Moj.mint)).contentShape(Capsule())
                     }
                     .buttonStyle(PressScale(scale: 0.96))
-                    .help("أجّل البريك \(AR.minutesWord(Int(StateEngine.postponeMinutes)))، مرتين بالكثير")
+                    .help("أجّل البريك ودقايقه تنضاف لرصيدك")
                     .transition(.scale.combined(with: .opacity))
                 }
                 BreakCapsule()
@@ -591,7 +592,7 @@ struct SettingsView: View {
     private var guardian: Bool { model.guardianToken.map { model.core?.isSessionValid($0) == true } ?? false }
     private var limits: StudyPrefs.Limits { StudyPrefs.guardianLimits }
     /// الطالب: الموسيقى والمظهر والتحديث. إعدادات المذاكرة تنفتح من لوحة الشخص الثاني بس.
-    private let sections = ["الموسيقى", "المظهر", "التحديثات"]
+    private let sections = ["البريك", "الموسيقى", "المظهر", "التحديثات"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -618,13 +619,14 @@ struct SettingsView: View {
             ScrollView {
                 Group {
                     if model.settingsGuardian {
-                        if guardian { studySection } else {
+                        if guardian { studySection(guardian: true) } else {
                             Text("انتهت جلسة الشخص الثاني. افتح لوحته من جديد عشان تعدّل.").mojText(15, .regular, Moj.muted)
                         }
                     } else {
                         switch section {
-                        case 0: musicSection
-                        case 1: AppearanceSettings()
+                        case 0: studySection(guardian: false)
+                        case 1: musicSection
+                        case 2: AppearanceSettings()
                         default: updatesSection
                         }
                     }
@@ -642,8 +644,12 @@ struct SettingsView: View {
 
     // MARK: المذاكرة
 
-    private var studySection: some View {
+    private func studySection(guardian: Bool) -> some View {
         let s = model.settings
+        let st = draft.studyMinutes ?? s.studyMinutes
+        let within = StudyPrefs.withinStudentRatio(study: st, shortBreak: draft.shortBreakMinutes ?? s.shortBreakMinutes,
+                                                   longBreak: draft.longBreakMinutes ?? s.longBreakMinutes,
+                                                   longEvery: draft.longBreakEvery ?? s.longBreakEvery)
         return VStack(alignment: .leading, spacing: 18) {
             group("البريك", icon: "cup.and.saucer") {
                 let current = draft.mode
@@ -667,7 +673,13 @@ struct SettingsView: View {
                     }
                     .fixedSize()
                 }
+                if !guardian {
+                    Label(within ? "الحد: ٥ دقايق بريك لكل ٢٥ دقيقة مذاكرة" : "فوق الحد: ٥ دقايق بريك لكل ٢٥ دقيقة مذاكرة",
+                          systemImage: within ? "checkmark.circle" : "exclamationmark.circle")
+                        .mojText(13, .regular, within ? Moj.muted : Moj.danger)
+                }
             }
+            if guardian {
             group("أيام المذاكرة", icon: "calendar") {
                 Text("اختر يوم الراحة: ما تنحط عليه دروس في الخطة، وتنقسم على باقي الأيام.").mojText(13.5, .regular, Moj.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -712,10 +724,14 @@ struct SettingsView: View {
                     }
                 }
             }
+            } else {
+                Label("أيام الراحة وتاريخ المراجعة يعدلها الشخص الثاني من لوحته", systemImage: "lock").mojText(13, .regular, Moj.muted)
+            }
             HStack(spacing: 10) {
                 Button("احفظ") { save() }.buttonStyle(.moj(.primary, size: 15, height: 44))
+                    .disabled(!guardian && !within)
                 if saved { Label("انحفظت، والخطة اتحدثت", systemImage: "checkmark.circle").mojText(13.5, .regular, Moj.tealText).transition(.opacity) }
-                if failed { Text("ما انحفظت. جرّب تفتح لوحة الشخص الثاني من جديد.").mojText(13.5, .regular, Moj.danger) }
+                if failed { Text(model.settingsGuardian ? "ما انحفظت. جرّب تفتح لوحة الشخص الثاني من جديد." : "ما انحفظت. تأكد إن البريك داخل الحد.").mojText(13.5, .regular, Moj.danger) }
             }
         }
     }
@@ -844,6 +860,11 @@ struct SettingsView: View {
             cal.timeZone = period.timeZone
             p.reviewFrom = cal.startOfDay(for: reviewDate)
         } else { p.reviewFrom = nil }
+        if !model.settingsGuardian {
+            // الطالب: البريك بس.
+            p.reviewFrom = model.state.prefs?.reviewFrom
+            p.offWeekdays = model.state.prefs?.offWeekdays
+        }
         let ok = model.setPrefs(p)
         withAnimation(Motion.out(0.3)) { saved = ok; failed = !ok }
         if ok { draft = model.state.prefs ?? p }

@@ -426,10 +426,18 @@ final class AppModel {
     /// الإعدادات منفتحة من لوحة الشخص الثاني (البريك وأيام الراحة والمراجعة).
     var settingsGuardian = false
 
+    func takeBankBreak(minutes: Double) {
+        do { try perform { try $0.takeBankBreak(minutes: minutes) } } catch { NSSound.beep() }
+    }
+
+    func finishPrayer() {
+        do { try perform { try $0.finishPrayer() } } catch { NSSound.beep() }
+    }
+
     func postponeBreak() {
         do {
             try perform { try $0.postponeBreak() }
-            showToast("انأجل البريك \(AR.minutesWord(Int(StateEngine.postponeMinutes)))")
+            showToast("انأجل البريك، ورصيدك صار \(AR.minutesWord(Int(((core?.breakBank ?? 0) / 60).rounded())))")
         } catch { NSSound.beep() }
     }
 

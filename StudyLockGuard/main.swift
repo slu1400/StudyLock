@@ -121,6 +121,8 @@ func handle(_ data: Data) -> Data {
         case .markCarryOverSeen: engine.markCarryOverSeen(); return respond()
         case .setPrefs(let p, let t): try engine.setPrefs(p, token: t); return respond()
         case .postponeBreak: try engine.postponeBreak(); return respond()
+        case .takeBankBreak(let m): try engine.takeBankBreak(minutes: m); return respond()
+        case .finishPrayer: try engine.finishPrayer(); return respond()
         case .updateStatus: return respond(.update(updater.status))
         case .checkForUpdates: updater.checkSoon(); return respond(.update(updater.status))
         case .setUpdateToken(let t, let g):

@@ -163,7 +163,10 @@ final class AppModel {
             }
             let clock = FakeClock()
             fake = clock
-            let engine = StateEngine(catalog: c.catalog, answers: answers, clock: clock,
+            var devCatalog = c.catalog
+            // تصوير الشاشات: قفل الصلاة يغطي كل اللقطات لو صادف وقت أذان.
+            if SnapshotRunner.directory != nil { devCatalog.settings.prayerLockEnabled = false }
+            let engine = StateEngine(catalog: devCatalog, answers: answers, clock: clock,
                                      store: FileStateStore(directory: DevPaths.stateDir),
                                      questions: { [weak c] key in c?.questions(lessonKey: key) ?? [] })
             core = GuardClient(local: engine)

@@ -254,7 +254,7 @@ enum SnapshotRunner {
         model.devAddStudy(50 * 60)
         model.tick()
         await shot("11-break-opening", model, dir: dir, settle: 0.8)
-        await shot("12-break-capsule", model, dir: dir, settle: 2.5)
+        await shot("12-break-capsule", model, dir: dir, settle: 1.2)
         await shot("12b-break-island-small", model, dir: dir, settle: 3)
         model.endAwayEarly()
         await shot("13-relock", model, dir: dir, settle: 0.6)

@@ -126,15 +126,15 @@ struct AwayCapsuleView: View {
         let shape: IslandState = (hovering || intro) ? .open : toast ? .toast : hidden ? .tucked : .ears
         let size = islandSize(shape)
         VStack(spacing: 0) {
+            let notch = NotchShape(radius: shape == .open || shape == .toast ? 26 : 12)
             ZStack(alignment: .top) {
-                NotchShape(radius: shape == .open || shape == .toast ? 26 : 12)
-                    .fill(Color.black)
-                    .shadow(color: .black.opacity(shape == .open ? 0.35 : 0.15), radius: shape == .open ? 18 : 6, y: 6)
+                Color.black
                 content(shape, phase: phase, remaining: remaining, lastMinute: lastMinute)
                     .frame(width: size.width, height: size.height, alignment: .top)
-                    .clipped()
             }
             .frame(width: size.width, height: size.height)
+            .clipShape(notch)
+            .background(notch.fill(Color.black).shadow(color: .black.opacity(shape == .open ? 0.35 : 0.15), radius: shape == .open ? 18 : 6, y: 6))
             .contentShape(Rectangle())
             .onHover { h in withAnimation(spring) { hovering = h } }
             .scaleEffect(shown ? 1 : 0.6, anchor: .top)
@@ -178,7 +178,7 @@ struct AwayCapsuleView: View {
 
     @ViewBuilder
     private func content(_ s: IslandState, phase: Phase, remaining: TimeInterval, lastMinute: Bool) -> some View {
-        let tint = AwayStyle.color(phase)
+        let tint = islandTint(phase)
         switch s {
         case .tucked:
             VStack { Spacer(); Capsule().fill(tint).frame(width: 36, height: 3).padding(.bottom, 3) }
@@ -277,6 +277,15 @@ struct AwayCapsuleView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(PressScale(scale: 0.95))
+    }
+
+    /// ألوان فاتحة تبان على الأسود.
+    private func islandTint(_ p: Phase) -> Color {
+        switch p {
+        case .meal: return Moj.fixed(0xF5B971)
+        case .paused: return Moj.fixed(0x9CC3F5)
+        default: return Moj.fixed(0x7DD3C7)
+        }
     }
 
     private func icon(_ p: Phase) -> String {

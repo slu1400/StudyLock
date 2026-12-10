@@ -716,7 +716,8 @@ struct SettingsView: View {
     private func studySection(guardian: Bool) -> some View {
         let s = model.settings
         let st = draft.studyMinutes ?? s.studyMinutes
-        let within = StudyPrefs.withinStudentRatio(study: st, shortBreak: draft.shortBreakMinutes ?? s.shortBreakMinutes,
+        let untouched = draft.studyMinutes == nil && draft.shortBreakMinutes == nil && draft.longBreakMinutes == nil && draft.longBreakEvery == nil
+        let within = untouched || StudyPrefs.withinStudentRatio(study: st, shortBreak: draft.shortBreakMinutes ?? s.shortBreakMinutes,
                                                    longBreak: draft.longBreakMinutes ?? s.longBreakMinutes,
                                                    longEvery: draft.longBreakEvery ?? s.longBreakEvery)
         return VStack(alignment: .leading, spacing: 18) {

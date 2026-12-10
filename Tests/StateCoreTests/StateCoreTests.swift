@@ -59,6 +59,7 @@ final class EngineTests: XCTestCase {
         clock = ManualClock()
         engine = StateEngine(catalog: Self.catalog(), answers: Self.answers, clock: clock, store: MemoryStateStore(),
                              questions: Self.questions)
+        engine.oneTimeGrants = []
     }
 
     func start(lessons: [String] = ["phy/l1", "phy/l2", "phy/l3", "read/r1"]) throws {
@@ -282,6 +283,7 @@ final class EngineTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = FileStateStore(directory: dir)
         engine = StateEngine(catalog: Self.catalog(), answers: Self.answers, clock: clock, store: store, questions: Self.questions)
+        engine.oneTimeGrants = []
         try start()
         run(seconds: 5 * 60)
         engine.save()
@@ -499,6 +501,7 @@ final class EngineTests: XCTestCase {
     func testPrayerLockStopsCountingAndEnds() throws {
         engine = StateEngine(catalog: Self.catalog(prayers: true), answers: Self.answers, clock: clock, store: MemoryStateStore(),
                              questions: Self.questions)
+        engine.oneTimeGrants = []
         try start()
         let dhuhr = try XCTUnwrap(PrayerTimes.times(on: engine.now)[.dhuhr])
         let gap = dhuhr.timeIntervalSince(engine.now) + 10 * 60 + 5
@@ -657,6 +660,46 @@ final class EngineTests: XCTestCase {
         XCTAssertNil(engine.state.screenOffAt)
         run(seconds: 60)
         XCTAssertEqual(engine.state.studyByDay.values.reduce(0, +), 120, accuracy: 3)
+    }
+
+    func testBreakWaitsWhileScreenIsOffAndStartsWhenBack() throws {
+        try start()
+        run(seconds: Int(engine.breakThreshold) - 30)
+        XCTAssertEqual(engine.state.phase, .studying)
+        // الشاشة شغالة بس ما فيه إدخال، والعداد وصل الحد وهي تنطفي: البريك ما يبدأ.
+        var st = engine.state
+        st.studySecondsSinceBreak = engine.breakThreshold + 5
+        st.screenOffAt = engine.now
+        engine.adopt(st, now: engine.now)
+        run(seconds: 20 * 60, active: false)
+        XCTAssertEqual(engine.state.phase, .studying, "الجهاز نايم: البريك يستنى")
+        engine.setScreenOff(false)
+        clock.advance(1)
+        engine.tick()
+        XCTAssertTrue(engine.state.phase == .shortBreak || engine.state.phase == .longBreak, "رجعت: يبدأ البريك")
+    }
+
+    func testReturningEarlyFromABreakRefundsTheRestToTheBank() throws {
+        try start()
+        run(seconds: Int(engine.breakThreshold) + 5)
+        XCTAssertTrue(engine.state.phase == .shortBreak || engine.state.phase == .longBreak)
+        let total = engine.awayRemaining ?? 0
+        run(seconds: 60, active: false)
+        try engine.endAwayEarly()
+        XCTAssertEqual(engine.state.phase, .studying)
+        XCTAssertEqual(engine.breakBank, total - 60, accuracy: 3)
+        XCTAssertThrowsError(try engine.endAwayEarly(), "الضغطة الثانية ما تسوي شي")
+        XCTAssertEqual(engine.breakBank, total - 60, accuracy: 3)
+    }
+
+    func testOneTimeGrantAddsALongBreakOnce() throws {
+        engine.oneTimeGrants = [("test-grant", engine.now.addingTimeInterval(86400))]
+        try start()
+        run(seconds: 5)
+        XCTAssertEqual(engine.breakBank, engine.settings.longBreakMinutes * 60, accuracy: 1)
+        run(seconds: 5)
+        XCTAssertEqual(engine.breakBank, engine.settings.longBreakMinutes * 60, accuracy: 1)
+        XCTAssertEqual(engine.state.grantsApplied, ["test-grant"])
     }
 
     func testCarryOverWhenYesterdaysShareIsNotDone() throws {

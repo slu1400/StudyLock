@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import Observation
 import IOKit.pwr_mgt
+import CoreGraphics
 
 /// حالة الاختبار الجاري في الواجهة (الإجابات قبل التسليم).
 struct TestSession: Equatable {
@@ -213,6 +214,8 @@ final class AppModel {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        // يمشي حتى وقت سحب أو قائمة مفتوحة، عشان الحارس يعرف إن التطبيق حي.
+        if let timer { RunLoop.main.add(timer, forMode: .common) }
     }
 
     // MARK: - المزامنة
@@ -238,6 +241,7 @@ final class AppModel {
         }
         checkDailyGoal()
         updatePresence()
+        checkScreenState()
     }
 
     /// كل استدعاء يغيّر الحالة يمر من هنا عشان الواجهة تتحدث ويتعامل مع تغيّر الحالة.
@@ -331,9 +335,38 @@ final class AppModel {
 
     private func screenChanged(off: Bool) {
         guard let core, state.phase != .setup, state.phase != .finished else { return }
-        core.setScreenOff(off)
-        if !off { lastInputAt = Date() }
+        // «صحى» الجهاز ما يعني إن الطالب رجع: ممكن يصحى لحاله والشاشة مقفلة أو مطفية.
+        let reallyOff = off || Self.sessionLockedOrAsleep
+        core.setScreenOff(reallyOff)
+        if !reallyOff { lastInputAt = Date() }
         sync()
+    }
+
+    /// الجهاز مقفل (شاشة القفل)، أو الجلسة مو قدام، أو الشاشة نايمة.
+    static var sessionLockedOrAsleep: Bool {
+        if let d = CGSessionCopyCurrentDictionary() as? [String: Any] {
+            if (d["CGSSessionScreenIsLocked"] as? Bool) == true || (d["CGSSessionScreenIsLocked"] as? Int) == 1 { return true }
+            if let on = d["kCGSSessionOnConsoleKey"] as? Bool, !on { return true }
+        }
+        return CGDisplayIsAsleep(CGMainDisplayID()) != 0
+    }
+
+    @ObservationIgnored private var lastScreenCheck = Date.distantPast
+
+    /// كل ثلاث ثواني نتأكد إن حالة الشاشة عند الحارس صحيحة، لو فاتنا إشعار.
+    private func checkScreenState() {
+        guard let core, state.phase != .setup, state.phase != .finished,
+              Date().timeIntervalSince(lastScreenCheck) >= 3 else { return }
+        lastScreenCheck = Date()
+        let off = Self.sessionLockedOrAsleep
+        if off && state.screenOffAt == nil {
+            core.setScreenOff(true)
+            sync()
+        } else if !off && state.screenOffAt != nil && Date().timeIntervalSince(lastInputAt) < 5 {
+            // رجع يستخدم الجهاز وفاتنا إشعار الصحيان.
+            core.setScreenOff(false)
+            sync()
+        }
     }
 
     /// وقت القفل الشاشة ما تطفي لحالها (عشان سؤال «لسه تذاكر؟» يشتغل)، تطفي بس لما الطالب يطفيها أو يقفل الجهاز.
@@ -519,6 +552,7 @@ final class AppModel {
     }
 
     func postponeBreak() {
+        guard !state.phase.isAway || beginAwayAction() else { return }
         do {
             try perform { try $0.postponeBreak() }
             showToast("انأجل البريك، ورصيدك صار \(AR.minutesWord(Int(((core?.breakBank ?? 0) / 60).rounded())))")
@@ -741,11 +775,32 @@ final class AppModel {
     }
 
     func undoMeal() {
+        guard beginAwayAction() else { return }
         do { try perform { try $0.undoMeal() } } catch { NSSound.beep() }
     }
 
+    /// «رجعني» و«خلّصت أكلي». الضغطات المتكررة تنبلع: أول ضغطة بس توصل،
+    /// وما فيه أصوات ولا تبديل نوافذ ورا بعض (هذا اللي كان يعلّق الشاشة).
     func endAwayEarly() {
-        do { try perform { try $0.endAwayEarly() } } catch { NSSound.beep() }
+        guard beginAwayAction() else { return }
+        let wasBreak = state.phase == .shortBreak || state.phase == .longBreak
+        let bankBefore = core?.breakBank ?? 0
+        do {
+            try perform { try $0.endAwayEarly() }
+            let added = (core?.breakBank ?? 0) - bankBefore
+            if wasBreak, added >= 30 {
+                showToast("رجع \(AR.minutesWord(Int((added / 60).rounded()))) لرصيدك، ورصيدك صار \(AR.minutesWord(Int(((core?.breakBank ?? 0) / 60).rounded())))")
+            }
+        } catch {}
+    }
+
+    @ObservationIgnored private var lastAwayActionAt = Date.distantPast
+
+    /// يقبل ضغطة وحدة كل ثانيتين، وبس والحالة بريك أو أكل.
+    private func beginAwayAction() -> Bool {
+        guard state.phase.isAway, awayTransition == .none, Date().timeIntervalSince(lastAwayActionAt) > 2 else { return false }
+        lastAwayActionAt = Date()
+        return true
     }
 
     // MARK: - الشخص الثاني

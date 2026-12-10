@@ -56,6 +56,7 @@ let engine = StateEngine(catalog: catalog, answers: answers, clock: SystemClock(
 }
 // كل شغل الحالة على طابور واحد.
 let engineQueue = DispatchQueue(label: "studylock.engine")
+let relockQueue = DispatchQueue(label: "studylock.relock")
 let enforcer = SessionEnforcer(config: config, log: log)
 let watchdog = AppWatchdog(config: config, log: log)
 let updater = Updater(config: config, log: log, engineQueue: engineQueue,
@@ -73,7 +74,11 @@ func respond(_ payload: GuardPayload = .none, error: EngineError? = nil) -> Data
     return (try? GuardCodec.encoder.encode(r)) ?? Data()
 }
 
+/// كم ثانية (والجهاز صاحي) من آخر طلب من التطبيق. التطبيق يسأل كل ثانية.
+var secondsSinceAppContact = 0
+
 func handle(_ data: Data) -> Data {
+    secondsSinceAppContact = 0
     guard let req = try? GuardCodec.decoder.decode(GuardRequest.self, from: data) else {
         return respond(error: .notAllowedNow)
     }
@@ -164,12 +169,20 @@ timer.setEventHandler {
     if phase != lastPhase {
         log.write("الحالة: \(lastPhase.rawValue) ← \(phase.rawValue)")
         // رجوع القفل بعد البريك أو الأكل أو الإيقاف: نفحص السكربتات ونسكّر برامج البريك.
-        if lastPhase.isAway && phase.isLocked { enforcer.onRelock() }
+        // يشتغل برا طابور الحالة: فحص السكربتات يشغّل برامج وممكن يطوّل، والتطبيق ينتظر ردودنا.
+        if lastPhase.isAway && phase.isLocked { relockQueue.async { enforcer.onRelock() } }
         lastPhase = phase
     }
     if tickCount % 2 == 0 {
         enforcer.enforce(phase: phase)
         watchdog.check(phase: phase)
+    }
+    // التطبيق معلّق (شاشة سودا والماوس بس): وقت القفل والشاشة شغالة وما سأل دقيقة كاملة،
+    // نسكّره والمراقب يرجّعه خلال ثواني.
+    secondsSinceAppContact += 1
+    if secondsSinceAppContact >= 60 {
+        secondsSinceAppContact = 0
+        if phase.isLocked, engine.state.screenOffAt == nil { watchdog.killIfHung() }
     }
 }
 timer.resume()

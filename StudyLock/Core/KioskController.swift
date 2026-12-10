@@ -77,7 +77,10 @@ final class KioskController {
         mainWindow.sharingType = model.showGuardian ? .none : .readOnly
         let inset: CGFloat = m == .locked ? (mainWindow.screen ?? NSScreen.main)?.safeAreaInsets.top ?? 0 : (m == .normal || m == .awayGuardian ? 28 : 0)
         if model.topInset != inset { model.topInset = inset }
-        guard force || m != mode else { return }
+        guard force || m != mode else {
+            if m == .locked { keepLockedWindowUp() }
+            return
+        }
         mode = m
         switch m {
         case .locked: enterLocked()
@@ -100,6 +103,8 @@ final class KioskController {
         mainWindow.hasShadow = false
         mainWindow.setFrame(Self.snapshotFrame ?? screen.frame, display: true)
         mainWindow.makeKeyAndOrderFront(nil)
+        mainWindow.orderFrontRegardless()
+        mainWindow.contentView?.needsDisplay = true
         NSApp.activate(ignoringOtherApps: true)
         NSApp.presentationOptions = Self.lockedOptions
         rebuildSecondaryWindows(except: screen)
@@ -121,11 +126,23 @@ final class KioskController {
         }
     }
 
+    private var lastKeepUp = Date.distantPast
+
+    /// وقت القفل: لو النافذة اختفت أو التطبيق مو قدام (مثلاً بعد الرجوع من البريك والتفعيل ما مشى)،
+    /// نرجعها. بدل ما تبقى الشاشة سودا والماوس بس.
+    private func keepLockedWindowUp() {
+        guard Date().timeIntervalSince(lastKeepUp) >= 3, model.state.screenOffAt == nil else { return }
+        guard !mainWindow.isVisible || !NSApp.isActive || !mainWindow.isOnActiveSpace else { return }
+        lastKeepUp = Date()
+        if !mainWindow.isVisible { enterLocked() } else { reassertIfNeeded() }
+    }
+
     /// لو حاول شي يطلع فوق التطبيق وقت القفل، نرجع للأمام.
     func reassertIfNeeded() {
         guard mode == .locked else { return }
         NSApp.activate(ignoringOtherApps: true)
         mainWindow.makeKeyAndOrderFront(nil)
+        mainWindow.orderFrontRegardless()
         NSApp.presentationOptions = Self.lockedOptions
     }
 

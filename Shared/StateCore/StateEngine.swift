@@ -82,6 +82,7 @@ public final class StateEngine {
             lastWallSaveContinuous = mono
         }
         rollDayIfNeeded()
+        applyOneTimeGrants()
         advance(delta: delta)
         if mono - lastSaveContinuous >= 10 { save() }
     }
@@ -151,7 +152,9 @@ public final class StateEngine {
                 if counted > 0, let lk = state.currentLesson { state.lessonSeconds = (state.lessonSeconds ?? [:]).merging([lk: counted], uniquingKeysWith: +) }
             }
             if state.studySecondsSinceBreak >= settings.studyMinutes * 60 {
-                if state.phase == .studying { startBreak() } else { state.breakDue = true }
+                // البريك ما يبدأ والشاشة مطفية أو الجهاز مقفل أو نايم، ولا والعداد واقف:
+                // يستنى لين ترجع، وأول ما ترجع يبدأ.
+                if state.phase == .studying && canStartBreakNow { startBreak() } else { state.breakDue = true }
             }
         case .shortBreak, .longBreak, .meal, .paused:
             if let end = state.awayEndsAt, now >= end { returnFromAway() }
@@ -466,6 +469,11 @@ public final class StateEngine {
     public var awayRemaining: TimeInterval? { state.awayEndsAt.map { max(0, $0.timeIntervalSince(now)) } }
     public var nextBreakIsLong: Bool { (state.breaksToday + 1) % max(1, settings.longBreakEvery) == 0 }
 
+    /// الطالب قدام الجهاز: الشاشة شغالة، وما فيه سؤال «لسه تذاكر؟» ولا «وقفت مذاكرة» ولا قفل صلاة.
+    private var canStartBreakNow: Bool {
+        state.screenOffAt == nil && state.idlePromptAt == nil && state.studyPaused != true && state.prayerLock == nil
+    }
+
     private func startBreak() {
         commitIfActive()
         state.breaksToday += 1
@@ -494,10 +502,14 @@ public final class StateEngine {
         let fromBank = state.bankBreak == true
         if fromBank, let end = state.awayEndsAt, end > now {
             // رجعت قبل ما يخلص بريك الرصيد: الباقي يرجع للرصيد.
-            state.breakBank = min(Self.maxBankSeconds, breakBank + end.timeIntervalSince(now))
+            addToBank(end.timeIntervalSince(now))
         }
         state.bankBreak = nil
         let wasBreak = (state.phase == .shortBreak || state.phase == .longBreak) && !fromBank
+        if wasBreak, let end = state.awayEndsAt, end > now {
+            // «رجعني» قبل ما يخلص البريك: الباقي منه يرجع لرصيدك وما يضيع.
+            addToBank(end.timeIntervalSince(now))
+        }
         closeOpenAwayEvent()
         state.awayStartedAt = nil
         state.awayEndsAt = nil
@@ -542,6 +554,11 @@ public final class StateEngine {
 
     public var breakBank: TimeInterval { state.breakBank ?? 0 }
 
+    /// يزيد الرصيد لين الحد، وما ينقّصه لو كان فوق الحد (من تعويض).
+    private func addToBank(_ secs: TimeInterval) {
+        state.breakBank = max(breakBank, min(Self.maxBankSeconds, breakBank + max(0, secs)))
+    }
+
     /// البريك الجاي (أو اللي بدأ للتو) يتأجل وينضاف لرصيدك: قبله بخمس دقايق، أو في أول دقيقتين منه.
     public var canPostponeBreak: Bool {
         guard breakBank < Self.maxBankSeconds else { return false }
@@ -574,9 +591,32 @@ public final class StateEngine {
         }
         state.studySecondsSinceBreak = 0
         state.breakDue = false
-        state.breakBank = min(Self.maxBankSeconds, breakBank + add)
+        addToBank(add)
         startHourGoal()
         save()
+    }
+
+    /// تعويض لمرة وحدة: البريك الطويل اللي ضاع لما بدأ والجهاز نايم ورجعت منه (ديسمبر ٢٠٢٦).
+    public static let defaultOneTimeGrants: [(id: String, until: Date)] = [
+        ("2026-12-lost-long-break", Date(timeIntervalSince1970: 1_798_761_600)),   // لين ١ يناير ٢٠٢٧
+    ]
+
+    /// الاختبارات تفضّيها.
+    public var oneTimeGrants = StateEngine.defaultOneTimeGrants
+
+    private func applyOneTimeGrants() {
+        guard state.period != nil, state.phase != .setup, state.phase != .finished else { return }
+        var applied = state.grantsApplied ?? []
+        var changed = false
+        for g in oneTimeGrants where !applied.contains(g.id) && now < g.until {
+            state.breakBank = breakBank + settings.longBreakMinutes * 60
+            applied.append(g.id)
+            changed = true
+        }
+        if changed {
+            state.grantsApplied = applied
+            save()
+        }
     }
 
     /// بريك من الرصيد، متى ما بغيت. بعده عداد المذاكرة يكمل من حيث وقف.

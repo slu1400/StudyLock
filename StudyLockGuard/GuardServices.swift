@@ -231,6 +231,16 @@ final class AppWatchdog {
         return Processes.all().contains { $0.uid == config.studentUID && $0.path == exe }
     }
 
+    /// التطبيق شغال بس ما يرد (معلّق): نسكّره، و`check` يشغّله من جديد.
+    func killIfHung() {
+        guard consoleUID == config.studentUID else { return }
+        let exe = config.appPath + "/Contents/MacOS/StudyLock"
+        for p in Processes.all() where p.uid == config.studentUID && p.path == exe {
+            kill(p.pid, SIGKILL)
+            log.write("التطبيق ما رد دقيقة وهو مقفل، سكّرته عشان يرجع (pid \(p.pid))")
+        }
+    }
+
     func check(phase: Phase) {
         guard phase != .finished, phase != .setup, consoleUID == config.studentUID, !appRunning, Date() >= nextAllowed else { return }
         launches = launches.filter { Date().timeIntervalSince($0) < 300 }

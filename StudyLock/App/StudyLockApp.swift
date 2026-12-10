@@ -16,9 +16,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var model: AppModel!
     private var kiosk: KioskController!
     private var monitors: [Any] = []
+    /// يمنع App Nap: عداد التطبيق يبقى يمشي كل ثانية حتى لو النافذة مخفية وقت البريك.
+    private var noNap: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MojFont.registerBundledFonts()
+        noNap = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep],
+                                                      reason: "موج: عداد المذاكرة والبريك")
         MojPrefs.shared.apply()
         #if DEV_ESCAPE
         SnapshotRunner.resetStateIfNeeded()

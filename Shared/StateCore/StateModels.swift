@@ -197,6 +197,8 @@ public struct CoreState: Codable, Sendable {
     public var prayerLock: PrayerLock?
     /// الصلوات اللي انقفل لها اليوم (مفتاح اليوم + اسم الصلاة).
     public var prayersLocked: [String]?
+    /// تعويضات لمرة وحدة انضافت للرصيد (عشان ما تتكرر).
+    public var grantsApplied: [String]?
 
     // الإحصائيات
     public var events: [EventRecord] = []

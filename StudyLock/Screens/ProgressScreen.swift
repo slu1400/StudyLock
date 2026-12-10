@@ -616,8 +616,9 @@ struct TestHistoryView: View {
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Moj.surfaceSoft))
         }
         .padding(26)
-        .frame(width: 1060, height: 700)
+        .frame(maxWidth: 1060, maxHeight: 700)
         .mojCard()
+        .padding(30)
         .overlay(alignment: .topTrailing) {
             Button { close() } label: {
                 Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Moj.muted)
@@ -830,7 +831,6 @@ private struct HistoryQuestionRow: View {
         let q = model.core?.question(forKey: key)
         let given = attempt.answers?[key] ?? (wrong ? model.state.mistakes[key]?.lastAnswer : nil)
         let entry = wrong ? model.core?.correctAnswer(forKey: key) : nil
-        let expanded = wrong || open
         VStack(alignment: .leading, spacing: 10) {
             Button { withAnimation(Motion.out(0.3)) { open.toggle() } } label: {
                 HStack(alignment: .top, spacing: 10) {
@@ -841,17 +841,14 @@ private struct HistoryQuestionRow: View {
                     .frame(width: 24, height: 24)
                     Text("\(AR.n(number)). " + (q?.text ?? "سؤال محذوف")).mojText(15, .medium, Moj.ink)
                         .lineSpacing(4)
-                        .lineLimit(expanded ? nil : 1)
+                        .lineLimit(wrong || open ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if !wrong {
-                        Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 11)).foregroundStyle(Moj.faint)
-                    }
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 11)).foregroundStyle(Moj.faint)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(wrong)
-            if expanded {
+            if wrong || open {
                 HStack(alignment: .top, spacing: 10) {
                     if wrong {
                         pill("إجابتك", text(given, q), Moj.error)
@@ -863,7 +860,11 @@ private struct HistoryQuestionRow: View {
                 .padding(.leading, 34)
                 if let e = entry?.explanation, !e.isEmpty {
                     Text(e).mojText(13.5, .regular, Moj.inkSecondary).lineSpacing(5).padding(.leading, 34)
+                        .lineLimit(open ? nil : 3)
                         .fixedSize(horizontal: false, vertical: true)
+                    if !open {
+                        Text("اضغط على السؤال عشان تشوف الشرح كامل").mojText(12, .regular, Moj.faint).padding(.leading, 34)
+                    }
                 }
             }
         }

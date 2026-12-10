@@ -206,6 +206,7 @@ final class SystemStatus: NSObject, CLLocationManagerDelegate {
 struct StatusCluster: View {
     /// في الشريط الجانبي المضغوط: عمود بدل صف.
     var vertical = false
+    var battery = true
     @State private var status = SystemStatus.shared
     @State private var showWiFi = false
     @State private var showSound = false
@@ -245,7 +246,7 @@ struct StatusCluster: View {
                 .help("البلوتوث")
                 .accessibilityLabel("البلوتوث")
                 .popover(isPresented: $showBT, arrowEdge: .trailing) { BluetoothPopover().environment(\.layoutDirection, .rightToLeft) }
-                if let b = status.batteryPercent {
+                if battery, let b = status.batteryPercent {
                     HStack(spacing: 4) {
                         Image(systemName: batteryIcon(b)).font(.system(size: 15, weight: .regular))
                         if !vertical { Text(AR.percent(Double(b))).font(MojFont.text(13)) }

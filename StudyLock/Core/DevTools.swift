@@ -132,6 +132,9 @@ enum SnapshotRunner {
             model.flyoutPinned = true
             await shot("02b-lessons-flyout", model, dir: dir)
             model.closeFlyout()
+            model.sidebarRail = true
+            await shot("02c-sidebar-rail", model, dir: dir)
+            model.sidebarRail = false
         }
         model.mode = .web
         await shot("03-study-web", model, dir: dir)

@@ -14,10 +14,16 @@ struct MainShell: View {
             let narrow = w < 760
             HStack(spacing: 0) {
                 if !focusing {
-                    AppSidebar(compact: compact)
-                        .frame(width: compact ? 76 : 232)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                        .zIndex(2)
+                    if model.sidebarRail {
+                        SidebarRail()
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .zIndex(2)
+                    } else {
+                        AppSidebar(compact: compact)
+                            .frame(width: compact ? 76 : 232)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .zIndex(2)
+                    }
                 }
                 VStack(spacing: 0) {
                     if focusing {
@@ -77,6 +83,7 @@ struct MainShell: View {
                 }
             }
             .animation(Motion.out(0.5), value: compact)
+            .animation(.spring(response: 0.5, dampingFraction: 0.84), value: model.sidebarRail)
             .animation(Motion.out(0.5), value: focusing)
             .animation(Motion.spring, value: model.flyoutSubject)
             .animation(Motion.out(0.4), value: model.state.studyPaused)
@@ -90,6 +97,93 @@ struct MainShell: View {
     private var currentTint: MojTint {
         if case .subject(let id) = model.tab { return SubjectStyle.tint(id) }
         return .brand
+    }
+}
+
+// MARK: - الشريط الضيق
+
+/// الشريط الجانبي المصغّر: شريط عائم ضيق فيه أيقونات المواد، والنت والصوت والبلوتوث، والوقت.
+/// المحتوى يتمدد ياخذ مكانه، وزر فوق يرجّعه كامل.
+struct SidebarRail: View {
+    @Environment(AppModel.self) private var model
+    @Namespace private var ns
+    @State private var hoverExpand = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Button { model.sidebarRail = false } label: {
+                Image(systemName: "sidebar.right").font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(hoverExpand ? Moj.ink : Moj.muted)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(hoverExpand ? Moj.surfaceSoft : .clear))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressScale(scale: 0.9))
+            .onHover { h in withAnimation(Motion.out(0.25)) { hoverExpand = h } }
+            .help("كبّر الشريط")
+            .accessibilityLabel("كبّر الشريط")
+            .padding(.top, 10)
+
+            Capsule().fill(Moj.line).frame(width: 22, height: 1).padding(.vertical, 6)
+
+            ForEach(Array(model.selectedSubjects.enumerated()), id: \.element.id) { i, s in
+                railSubject(s).reveal(Motion.stagger(i, base: 0.04))
+            }
+
+            Spacer(minLength: 12)
+
+            // اختصار البحث يبقى شغال والشريط مصغّر.
+            Button("") { withAnimation(Motion.out(0.4)) { model.searchOpen.toggle() }; model.markTransition() }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+
+            StatusCluster(vertical: true, battery: false)
+                .padding(.bottom, 12)
+        }
+        .frame(width: 60)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Moj.surface)
+                .shadow(color: .black.opacity(0.06), radius: 14, y: 4)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Moj.line, lineWidth: 1))
+        .padding(.vertical, 10).padding(.trailing, 10).padding(.leading, 2)
+    }
+
+    private func railSubject(_ s: Subject) -> some View {
+        let on = model.tab == .subject(s.id)
+        let open = model.flyoutSubject == s.id
+        let t = SubjectStyle.tint(s.id)
+        return Button {
+            model.select(tab: .subject(s.id))
+            model.flyoutPinned = true
+            model.flyoutSubject = s.id
+        } label: {
+            ZStack {
+                if on {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(t.soft)
+                        .matchedGeometryEffect(id: "railSel", in: ns)
+                }
+                SubjectIcon(subjectId: s.id, size: 34, filled: on)
+                    .scaleEffect(open && !on ? 1.08 : 1)
+            }
+            .frame(width: 46, height: 46)
+            .overlay(alignment: .trailing) {
+                if on {
+                    Capsule().fill(t.solid).frame(width: 3, height: 18).offset(x: 7)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale(scale: 0.92))
+        .onHover { h in model.hoverSubject(s.id, h) }
+        .help(s.name)
+        .accessibilityLabel(s.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .animation(Motion.spring, value: on)
+        .animation(Motion.spring, value: open)
     }
 }
 
@@ -111,6 +205,17 @@ struct AppSidebar: View {
                         Text("باقي \(AR.daysWord(model.daysLeft))").mojText(12.5, .regular, Moj.muted).lineLimit(1)
                     }
                     .transition(.opacity)
+                    Spacer(minLength: 0)
+                    Button { model.closeFlyout(); model.sidebarRail = true } label: {
+                        Image(systemName: "sidebar.right").font(.system(size: 15, weight: .regular))
+                            .foregroundStyle(Moj.muted)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Moj.surfaceSoft))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(PressScale(scale: 0.92))
+                    .help("صغّر الشريط")
+                    .accessibilityLabel("صغّر الشريط")
                 }
             }
             .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)

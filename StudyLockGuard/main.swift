@@ -110,6 +110,7 @@ func handle(_ data: Data) -> Data {
         case .changePin(let t, let p): try engine.changePin(token: t, newPin: p); return respond()
         case .setQuestionExcluded(let t, let r, let e): try engine.setQuestionExcluded(token: t, reportId: r, excluded: e); return respond()
         case .correctAnswer(let k): return respond(.answer(engine.correctAnswer(forKey: k)))
+        case .checkAnswer(let k, let a): return respond(.checked(try engine.checkAnswer(key: k, answer: a)))
         case .newPeriod: try engine.newPeriod(); return respond()
         case .toggleFavorite(let k): return respond(.bool(try engine.toggleFavorite(k)))
         case .setDailyGoal(let g): try engine.setDailyGoal(g); return respond()

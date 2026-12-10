@@ -156,6 +156,12 @@ final class GuardClient {
         return p
     }
 
+    func checkAnswer(key: String, answer: AnswerValue) throws -> CheckedAnswer {
+        if mode == .local { return try engine.checkAnswer(key: key, answer: answer) }
+        guard case .checked(let c) = try send(.checkAnswer(key: key, answer: answer)) else { throw EngineError.notAllowedNow }
+        return c
+    }
+
     func submitTest(answers: [String: AnswerValue]) throws -> TestResult {
         if mode == .local { return try engine.submitTest(answers: answers) }
         guard case .result(let r) = try send(.submitTest(answers)) else { throw EngineError.notAllowedNow }

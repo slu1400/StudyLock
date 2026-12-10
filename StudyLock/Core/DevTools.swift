@@ -212,6 +212,19 @@ enum SnapshotRunner {
                 model.test = t
             }
             await shot("07-test-answered", model, dir: dir, settle: 1.5)
+            // التصحيح الفوري: سؤال غلط مع الشرح.
+            if var t = model.test {
+                t.instant = true
+                if let i = t.paper.questions.firstIndex(where: { t.answers[$0.key] == nil }) {
+                    t.index = i
+                    model.test = t
+                    let q = t.paper.questions[i]
+                    let pick: AnswerValue = q.question.choices.map { .choice($0.last?.id ?? "") } ?? .bool(false)
+                    model.checkAnswer(q.key, pick)
+                }
+            }
+            await shot("07b-test-instant", model, dir: dir, settle: 1.2)
+            if var t = model.test { t.instant = false; model.test = t }
             model.submitTest()
             await shot("08-result", model, dir: dir)
             model.result = nil
@@ -219,6 +232,9 @@ enum SnapshotRunner {
             model.flashcardsOpen = true
             await shot("08b-flashcards", model, dir: dir)
             model.flashcardsOpen = false
+            model.historyOpen = true
+            await shot("08g-history", model, dir: dir, settle: 1)
+            model.historyOpen = false
             model.select(tab: .progress)
             model.progressSection = 1
             await shot("08c-stats-after-test", model, dir: dir)

@@ -674,4 +674,37 @@ final class EngineTests: XCTestCase {
         engine.markCarryOverSeen()
         XCTAssertEqual(engine.state.carryOver?.seen, true)
     }
+
+    func testInstantCheckLocksAnswerAndHistoryKeepsEverything() throws {
+        try start()
+        let paper = try engine.beginTest(lessonKey: "phy/l1")
+        let k0 = paper.questions[0].key, k1 = paper.questions[1].key
+        // قبل الكشف: الإجابة الصحيحة مخفية.
+        XCTAssertNil(engine.correctAnswer(forKey: k1))
+        let c0 = try engine.checkAnswer(key: k0, answer: .choice("b"))
+        XCTAssertFalse(c0.isCorrect)
+        XCTAssertEqual(c0.correct, .choice("a"))
+        // الإجابة المكشوفة ما تتغير، حتى لو أرسل غيرها.
+        XCTAssertEqual(try engine.checkAnswer(key: k0, answer: .choice("a")).given, .choice("b"))
+        XCTAssertTrue(try engine.checkAnswer(key: k1, answer: .choice("a")).isCorrect)
+        var a = answers(paper, correct: 10)
+        a[k0] = .choice("a")
+        let r = try engine.submitTest(answers: a)
+        XCTAssertEqual(r.correctCount, 9)
+        let attempt = try XCTUnwrap(engine.state.attempts.last)
+        XCTAssertEqual(attempt.questionKeys, paper.questions.map(\.key))
+        XCTAssertEqual(attempt.answers?[k0], .choice("b"))
+        XCTAssertEqual(attempt.instant, true)
+        XCTAssertEqual(attempt.wrongQuestionKeys, [k0])
+        XCTAssertNotNil(engine.correctAnswer(forKey: k1), "السجل يعرض الصح للأسئلة المسلّمة")
+        XCTAssertThrowsError(try engine.checkAnswer(key: k1, answer: .choice("a")), "ما فيه اختبار شغال")
+    }
+
+    func testAbandonKeepsInstantMistakes() throws {
+        try start()
+        let paper = try engine.beginTest(lessonKey: "phy/l1")
+        _ = try engine.checkAnswer(key: paper.questions[0].key, answer: .choice("b"))
+        engine.abandonTest()
+        XCTAssertNotNil(engine.state.mistakes[paper.questions[0].key])
+    }
 }

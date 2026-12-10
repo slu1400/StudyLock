@@ -53,6 +53,8 @@ public enum GuardRequest: Codable, Sendable {
     case finishPrayer
     case undoMeal
     case restoreMeal(token: String)
+    /// التصحيح الفوري: يقفل إجابة سؤال ويرجع الصح.
+    case checkAnswer(key: String, answer: AnswerValue)
 }
 
 public enum GuardPayload: Codable, Sendable {
@@ -64,6 +66,7 @@ public enum GuardPayload: Codable, Sendable {
     case bool(Bool)
     case answer(AnswerEntry?)
     case update(UpdateStatus)
+    case checked(CheckedAnswer)
 }
 
 /// حالة التحديث التلقائي كما يشوفها الحارس.

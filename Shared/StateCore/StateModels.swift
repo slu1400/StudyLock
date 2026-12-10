@@ -48,6 +48,12 @@ public struct TestAttempt: Codable, Hashable, Identifiable, Sendable {
     public var score: Double?
     public var wrongQuestionKeys: [String]
     public var submitted: Bool
+    /// كل أسئلة الاختبار بالترتيب، وإجابات الطالب (لسجل الاختبارات). المحاولات القديمة ما فيها هذي.
+    public var questionKeys: [String]?
+    public var answers: [String: AnswerValue]?
+    public var isPractice: Bool?
+    /// انحل بوضع التصحيح الفوري.
+    public var instant: Bool?
 }
 
 public struct ActiveTest: Codable, Hashable, Sendable {
@@ -58,6 +64,8 @@ public struct ActiveTest: Codable, Hashable, Sendable {
     public var isPractice: Bool?
     public var questionKeys: [String]
     public var startedAt: Date
+    /// التصحيح الفوري: الإجابات اللي انكشف صحها. تنقفل وما تتغير، والتسليم ياخذها هي.
+    public var checked: [String: AnswerValue]?
 }
 
 public struct Mistake: Codable, Hashable, Identifiable, Sendable {
@@ -332,6 +340,18 @@ public struct TestPaper: Codable, Hashable, Sendable {
     public var isReview: Bool
     public var isPractice: Bool?
     public var questions: [PaperQuestion]
+}
+
+/// رد التصحيح الفوري لسؤال واحد.
+public struct CheckedAnswer: Codable, Hashable, Sendable {
+    public var key: String
+    public var given: AnswerValue
+    public var correct: AnswerValue
+    public var explanation: String?
+    public var isCorrect: Bool { given == correct }
+    public init(key: String, given: AnswerValue, correct: AnswerValue, explanation: String?) {
+        self.key = key; self.given = given; self.correct = correct; self.explanation = explanation
+    }
 }
 
 public struct WrongItem: Codable, Hashable, Identifiable, Sendable {

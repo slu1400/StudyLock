@@ -10,7 +10,7 @@ struct MistakesView: View {
         let total = model.state.mistakes.count
         let all = model.state.mistakes.values
             .filter { filter == "all" || LessonKey.subjectId($0.lessonKey) == filter }
-            .sorted { $0.nextReview < $1.nextReview }
+            .sorted(by: Mistake.stableOrder)
         let intervals = model.settings.reviewIntervalsDays.map { daysText(Int($0)) }
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .bottom, spacing: 16) {
@@ -27,6 +27,10 @@ struct MistakesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if total > 0 {
                     HStack(spacing: 8) {
+                        Button { withAnimation(Motion.out(0.4)) { model.historyOpen = true } } label: {
+                            Label("سجل الاختبارات", systemImage: "list.bullet.clipboard")
+                        }
+                        .buttonStyle(.moj(.outline, size: 15, height: 46))
                         Button { withAnimation(Motion.out(0.4)) { model.flashcardsOpen = true } } label: {
                             Label("بطاقات المراجعة", systemImage: "rectangle.on.rectangle.angled")
                         }
@@ -247,7 +251,7 @@ struct FlashcardsView: View {
         .mojCard()
         .onAppear {
             order = model.state.mistakes.values.sorted { a, b in
-                a.wrongCount != b.wrongCount ? a.wrongCount > b.wrongCount : a.nextReview < b.nextReview
+                a.wrongCount != b.wrongCount ? a.wrongCount > b.wrongCount : Mistake.stableOrder(a, b)
             }.map(\.questionKey)
             index = 0
         }
@@ -314,5 +318,16 @@ struct FlashcardsView: View {
         case .bool(let b): return b ? "صح" : "خطأ"
         case .choice(let id): return q?.choices?.first { $0.id == id }?.text ?? id
         }
+    }
+}
+
+extension Mistake {
+    /// ترتيب ثابت لـ«أخطائي»: اللي حان وقته أول. الأخطاء من نفس الاختبار لها نفس الموعد بالضبط،
+    /// وترتيب القاموس يتغير كل ما تتحدث الحالة من الحارس (كل ثانية)، فنكسر التعادل بمفتاح السؤال
+    /// عشان البطاقات ما تتنقل.
+    static func stableOrder(_ a: Mistake, _ b: Mistake) -> Bool {
+        if a.nextReview != b.nextReview { return a.nextReview < b.nextReview }
+        if a.lessonKey != b.lessonKey { return a.lessonKey.localizedStandardCompare(b.lessonKey) == .orderedAscending }
+        return a.questionKey.localizedStandardCompare(b.questionKey) == .orderedAscending
     }
 }

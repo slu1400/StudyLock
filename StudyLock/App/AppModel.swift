@@ -11,9 +11,22 @@ struct TestSession: Equatable {
     var flagged: Set<String> = []
     var confirmSubmit = false
     var confirmExit = false
+    /// التصحيح الفوري: تضغط الإجابة ويطلع صح أو خطأ وينقلك تلقائي. آخر اختيار ينحفظ.
+    var instant = UserDefaults.standard.bool(forKey: TestSession.instantKey)
+    /// الأسئلة اللي انكشف صحها بالتصحيح الفوري.
+    var checked: [String: CheckedAnswer] = [:]
+    static let instantKey = "quizInstantMode"
 
     var current: PaperQuestion { paper.questions[index] }
     var allAnswered: Bool { paper.questions.allSatisfy { answers[$0.key] != nil } }
+    var answeredCount: Int { paper.questions.filter { answers[$0.key] != nil }.count }
+    var rightCount: Int { checked.values.filter(\.isCorrect).count }
+    var wrongCount: Int { checked.values.filter { !$0.isCorrect }.count }
+    /// أول سؤال فاضي بعد الحالي (ويلف للبداية).
+    var nextUnanswered: Int? {
+        let n = paper.questions.count
+        return (1..<max(1, n)).map { (index + $0) % n }.first { answers[paper.questions[$0].key] == nil }
+    }
 }
 
 enum AwayTransition: Equatable {
@@ -124,6 +137,8 @@ final class AppModel {
     @ObservationIgnored private var presenceObservers: [(NotificationCenter, NSObjectProtocol)] = []
     @ObservationIgnored private var promptSoundFor: Date?
     var flashcardsOpen = false
+    /// سجل الاختبارات (يفتح من «تقدمي» و«أخطائي» وشاشة النتيجة).
+    var historyOpen = false
     var progressSection = 0
     var searchOpen = false
     var searchQuery = ""
@@ -659,6 +674,25 @@ final class AppModel {
             try perform { paper = try $0.beginReview(all: all) }
             if let paper { withAnimation(Motion.out(0.6)) { test = TestSession(paper: paper) } }
         } catch { NSSound.beep() }
+    }
+
+    /// التصحيح الفوري لسؤال: الحارس يقفل الإجابة ويرجع الصح.
+    @discardableResult
+    func checkAnswer(_ key: String, _ value: AnswerValue) -> CheckedAnswer? {
+        guard let core, var t = test, t.checked[key] == nil else { return test?.checked[key] }
+        do {
+            let c = try core.checkAnswer(key: key, answer: value)
+            t.answers[key] = c.given
+            t.checked[key] = c
+            test = t
+            userActivity()
+            return c
+        } catch {
+            t.answers[key] = value
+            test = t
+            showToast("ما قدرت أصحح السؤال الحين، إجابتك انحفظت وتنصحح بعد التسليم")
+            return nil
+        }
     }
 
     func submitTest() {

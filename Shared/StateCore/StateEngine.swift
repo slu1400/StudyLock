@@ -699,8 +699,26 @@ public final class StateEngine {
         return answers[lk]?[qid]
     }
 
-    public func submitTest(answers given: [String: AnswerValue]) throws -> TestResult {
+    /// التصحيح الفوري: يقفل إجابة سؤال من الاختبار الحالي ويرجع الإجابة الصحيحة والشرح.
+    /// لو السؤال انكشف قبل، يرجع نفس الشي بدون ما يغيّر الإجابة المقفولة.
+    public func checkAnswer(key: String, answer: AnswerValue) throws -> CheckedAnswer {
+        guard state.phase == .testing, var active = state.activeTest, active.questionKeys.contains(key),
+              let entry = answerEntry(key) else { throw EngineError.notAllowedNow }
+        var checked = active.checked ?? [:]
+        let locked = checked[key] ?? answer
+        if checked[key] == nil {
+            checked[key] = locked
+            active.checked = checked
+            state.activeTest = active
+            save()
+        }
+        return CheckedAnswer(key: key, given: locked, correct: entry.answer, explanation: entry.explanation)
+    }
+
+    public func submitTest(answers submitted: [String: AnswerValue]) throws -> TestResult {
         guard state.phase == .testing, let active = state.activeTest else { throw EngineError.notAllowedNow }
+        // الإجابات اللي انكشفت بالتصحيح الفوري ما تتغير.
+        let given = submitted.merging(active.checked ?? [:]) { _, locked in locked }
         var wrong: [WrongItem] = []
         var correctCount = 0
         var cleared = 0
@@ -739,7 +757,9 @@ public final class StateEngine {
         }
         state.attempts.append(TestAttempt(id: active.attemptId, lessonKey: active.lessonKey, isReview: active.isReview,
                                           startedAt: active.startedAt, duration: now.timeIntervalSince(active.startedAt),
-                                          score: score, wrongQuestionKeys: wrong.map(\.key), submitted: true))
+                                          score: score, wrongQuestionKeys: wrong.map(\.key), submitted: true,
+                                          questionKeys: active.questionKeys, answers: given, isPractice: active.isPractice,
+                                          instant: (active.checked?.isEmpty == false) ? true : nil))
         endTestPhase()
         var finished = false
         var breakStarted = false
@@ -760,6 +780,10 @@ public final class StateEngine {
     /// «رجوع للدرس» من نص الاختبار: المحاولة ما تنحسب.
     public func abandonTest() {
         guard state.phase == .testing, let active = state.activeTest else { return }
+        // اللي انكشف غلطه بالتصحيح الفوري ينحفظ في «أخطائي» حتى لو طلع من الاختبار.
+        for (key, given) in active.checked ?? [:] {
+            if let entry = answerEntry(key), entry.answer != given { recordWrong(key, answer: given) }
+        }
         state.attempts.append(TestAttempt(id: active.attemptId, lessonKey: active.lessonKey, isReview: active.isReview,
                                           startedAt: active.startedAt, duration: now.timeIntervalSince(active.startedAt),
                                           score: nil, wrongQuestionKeys: [], submitted: false))
@@ -810,7 +834,11 @@ public final class StateEngine {
 
     public func correctAnswer(forKey key: String) -> AnswerEntry? {
         // متاح بس للأسئلة اللي غلط فيها الطالب (انعرضت له الإجابة بعد المحاولة).
-        guard state.mistakes[key] != nil || state.attempts.contains(where: { $0.wrongQuestionKeys.contains(key) }) else { return nil }
+        // أو سؤال انكشف بالتصحيح الفوري، أو سؤال من اختبار مسلّم (للسجل).
+        let revealed = state.mistakes[key] != nil
+            || state.activeTest?.checked?[key] != nil
+            || state.attempts.contains(where: { $0.wrongQuestionKeys.contains(key) || ($0.submitted && $0.questionKeys?.contains(key) == true) })
+        guard revealed else { return nil }
         return answerEntry(key)
     }
 

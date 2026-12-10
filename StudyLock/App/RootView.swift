@@ -78,6 +78,10 @@ struct RootView: View {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.flashcardsOpen = false }
             FlashcardsView().transition(.scale(scale: 0.96).combined(with: .opacity))
         }
+        if model.historyOpen && model.state.phase.isLocked && model.test == nil {
+            Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.historyOpen = false }
+            TestHistoryView().transition(.scale(scale: 0.96).combined(with: .opacity))
+        }
         if let key = model.lessonReportShown, model.state.phase.isLocked {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.lessonReportShown = nil }
             LessonReportCard(lessonKey: key).transition(.scale(scale: 0.96).combined(with: .opacity))

@@ -15,6 +15,10 @@ struct ProgressScreen: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 10) {
+                    Button { withAnimation(Motion.out(0.4)) { model.historyOpen = true } } label: {
+                        Label("سجل الاختبارات", systemImage: "list.bullet.clipboard")
+                    }
+                    .buttonStyle(.moj(.outline, size: 15, height: 44))
                     Segmented(options: [(0, "المواد"), (1, "الإحصائيات")], selection: $model.progressSection)
                     if section == 0 {
                         if model.editingProgress {
@@ -579,5 +583,311 @@ struct StatTile: View {
         .padding(.horizontal, 20).padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .mojCard()
+    }
+}
+
+// MARK: - سجل الاختبارات
+
+/// سجل الاختبارات: كل اختبار سلّمته، وتفتحه وتشوف وش صح ووش غلط.
+struct TestHistoryView: View {
+    @Environment(AppModel.self) private var model
+    @State private var filter = "all"
+    @State private var selectedId: String?
+    @State private var show = "wrong"
+
+    var body: some View {
+        let all = model.state.attempts.filter(\.submitted).reversed().filter(matches)
+        let selected = all.first { $0.id == selectedId } ?? all.first
+        HStack(alignment: .top, spacing: 20) {
+            list(Array(all), selected: selected?.id)
+                .frame(width: 380)
+            Group {
+                if let a = selected { detail(a).id(a.id).transition(.opacity) }
+                else {
+                    VStack(spacing: 8) {
+                        Image(systemName: "list.bullet.clipboard").font(.system(size: 30)).foregroundStyle(Moj.faint)
+                        Text("ما فيه اختبارات مسلّمة لسا").mojText(16, .medium, Moj.muted)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(24)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Moj.surfaceSoft))
+        }
+        .padding(26)
+        .frame(width: 1060, height: 700)
+        .mojCard()
+        .overlay(alignment: .topTrailing) {
+            Button { close() } label: {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Moj.muted)
+                    .frame(width: 32, height: 32).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel("إغلاق السجل")
+            .padding(14)
+        }
+        .animation(Motion.out(0.35), value: selected?.id)
+    }
+
+    private func close() { withAnimation(Motion.out(0.4)) { model.historyOpen = false } }
+
+    private func matches(_ a: TestAttempt) -> Bool {
+        switch filter {
+        case "all": return true
+        case "review": return a.isReview
+        default: return !a.isReview && a.lessonKey.map(LessonKey.subjectId) == filter
+        }
+    }
+
+    // MARK: القائمة
+
+    private func list(_ all: [TestAttempt], selected: String?) -> some View {
+        let subjects = model.selectedSubjects.filter(\.hasTests)
+        let cal = Calendar.current
+        let groups = Dictionary(grouping: all) { cal.startOfDay(for: $0.startedAt) }
+        let days = groups.keys.sorted(by: >)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("سجل الاختبارات").mojDisplay(26, .bold)
+            Text("كل اختبار سلّمته، افتحه وشوف وش صح ووش غلط").mojText(13.5, .regular, Moj.muted)
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    chip("الكل", "all", nil)
+                    ForEach(subjects) { s in chip(s.name, s.id, SubjectStyle.tint(s.id)) }
+                    chip("مراجعة", "review", nil)
+                }
+            }
+            .scrollIndicators(.never)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(days, id: \.self) { d in
+                        Text(dayTitle(d)).mojText(12.5, .medium, Moj.faint).padding(.top, 6).padding(.horizontal, 4)
+                        ForEach(groups[d] ?? []) { a in row(a, on: a.id == selected) }
+                    }
+                }
+                .padding(2)
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    private func chip(_ title: String, _ value: String, _ tint: MojTint?) -> some View {
+        let on = filter == value
+        return Button { withAnimation(Motion.spring) { filter = value; selectedId = nil } } label: {
+            HStack(spacing: 6) {
+                if let tint { Circle().fill(on ? Color.white : tint.solid).frame(width: 7, height: 7) }
+                Text(title).font(MojFont.text(13, on ? .medium : .regular))
+            }
+            .foregroundStyle(on ? (tint == nil ? Moj.onPrimary : .white) : Moj.inkSecondary)
+            .padding(.horizontal, 13).frame(height: 32)
+            .background(Capsule().fill(on ? (tint?.solid ?? Moj.primary) : Moj.surface))
+            .overlay(Capsule().strokeBorder(on ? Color.clear : Moj.line, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale(scale: 0.96))
+    }
+
+    private func row(_ a: TestAttempt, on: Bool) -> some View {
+        let score = Int((a.score ?? 0).rounded())
+        let st = status(a)
+        let total = a.questionKeys?.count
+        let wrong = a.wrongQuestionKeys.count
+        var meta = [subjectName(a), AR.time(a.startedAt)].compactMap { $0 }
+        if let total { meta.append("\(AR.n(total - wrong)) من \(AR.n(total))") }
+        if a.instant == true { meta.append("تصحيح فوري") }
+        return Button { withAnimation(Motion.out(0.3)) { selectedId = a.id; show = a.wrongQuestionKeys.isEmpty ? "all" : "wrong" } } label: {
+            HStack(spacing: 12) {
+                Text(AR.n(score) + "%").font(MojFont.display(14, .semibold)).foregroundStyle(st.tint.text)
+                    .frame(width: 50, height: 50)
+                    .background(Circle().fill(st.tint.soft))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title(a)).mojText(15, .medium).lineLimit(1)
+                    Text(meta.joined(separator: "، ")).mojText(12.5, .regular, Moj.muted).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Chip(text: st.label, tint: st.tint)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Moj.surface))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Moj.ink : Moj.line, lineWidth: on ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale(scale: 0.98))
+    }
+
+    // MARK: التفاصيل
+
+    private struct Item: Identifiable {
+        var id: String { key }
+        let key: String
+        let number: Int
+        let wrong: Bool
+    }
+
+    private func detail(_ a: TestAttempt) -> some View {
+        let keys = a.questionKeys ?? a.wrongQuestionKeys
+        let wrongSet = Set(a.wrongQuestionKeys)
+        let items = keys.enumerated().map { Item(key: $1, number: $0 + 1, wrong: wrongSet.contains($1)) }
+        let shown = items.filter { show == "all" || (show == "wrong" ? $0.wrong : !$0.wrong) }
+        let st = status(a)
+        let right = (a.questionKeys?.count ?? 0) - a.wrongQuestionKeys.count
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text([subjectName(a), AR.date(a.startedAt, style: "EEEE d MMMM") + "، " + AR.time(a.startedAt)].compactMap { $0 }.joined(separator: "، "))
+                        .mojText(13, .regular, st.tint.text)
+                    Text(title(a)).mojDisplay(22, .bold).lineLimit(1)
+                }
+                Spacer()
+                if a.questionKeys != nil { stat(AR.n(right), "صح", Moj.success.text) }
+                stat(AR.n(a.wrongQuestionKeys.count), "خطأ", Moj.error.text)
+                stat(AR.clock(a.duration), "الوقت", Moj.ink)
+                Text(AR.n(Int((a.score ?? 0).rounded())) + "%").font(MojFont.display(38, .semibold)).foregroundStyle(st.tint.text)
+            }
+            .padding(.trailing, 30)
+            if a.questionKeys != nil {
+                Segmented(options: [("all", "الكل (\(AR.n(items.count)))"), ("wrong", "الأخطاء (\(AR.n(a.wrongQuestionKeys.count)))"), ("right", "الصح (\(AR.n(right)))")],
+                          selection: $show)
+            } else {
+                Text("هذا اختبار قديم، محفوظ منه الأخطاء بس. الاختبارات الجديدة تنحفظ كاملة.").mojText(13, .regular, Moj.muted)
+            }
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(shown) { item in HistoryQuestionRow(attempt: a, key: item.key, number: item.number, wrong: item.wrong) }
+                    if shown.isEmpty {
+                        Text(show == "wrong" ? "ما غلطت في ولا سؤال" : "ما فيه أسئلة هنا").mojText(14, .regular, Moj.muted).padding(30)
+                    }
+                }
+                .padding(1)
+            }
+            .scrollIndicators(.never)
+            if canRetake(a), let lk = a.lessonKey {
+                HStack {
+                    Button("أعد الاختبار") {
+                        model.historyOpen = false
+                        model.beginTest(lessonKey: lk)
+                    }
+                    .buttonStyle(CTAStyle())
+                    .environment(\.mojTint, SubjectStyle.tint(LessonKey.subjectId(lk)))
+                    Spacer()
+                }
+            }
+        }
+    }
+
+    private func stat(_ value: String, _ label: String, _ color: Color) -> some View {
+        VStack(spacing: 0) {
+            Text(value).font(MojFont.display(18, .semibold)).foregroundStyle(color)
+            Text(label).mojText(12, .regular, Moj.muted)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Moj.surface))
+    }
+
+    // MARK: مساعدات
+
+    private func canRetake(_ a: TestAttempt) -> Bool {
+        guard let lk = a.lessonKey, !a.isReview, a.isPractice != true, model.state.phase == .studying else { return false }
+        return model.state.period?.lessons.contains(lk) == true
+    }
+
+    private func title(_ a: TestAttempt) -> String {
+        if a.isReview { return "مراجعة من «أخطائي»" }
+        if a.isPractice == true { return "اختبار عشوائي" }
+        return a.lessonKey.flatMap { model.catalog?.lesson(key: $0)?.lesson.title } ?? "اختبار"
+    }
+
+    private func subjectName(_ a: TestAttempt) -> String? {
+        guard !a.isReview, a.isPractice != true else { return nil }
+        return a.lessonKey.flatMap { model.catalog?.lesson(key: $0)?.subject.name }
+    }
+
+    private func status(_ a: TestAttempt) -> (label: String, tint: MojTint) {
+        if a.isReview { return ("مراجعة", Moj.pause) }
+        if a.isPractice == true { return ("عشوائي", Moj.pause) }
+        return (a.score ?? 0) > model.settings.passAbovePercent ? ("ناجح", Moj.success) : ("ما نجح", Moj.error)
+    }
+
+    private func dayTitle(_ d: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "اليوم" }
+        if cal.isDateInYesterday(d) { return "أمس" }
+        return AR.date(d, style: "EEEE d MMMM")
+    }
+}
+
+/// سؤال في سجل الاختبارات: السؤال، وإجابتك والصح، والشرح.
+private struct HistoryQuestionRow: View {
+    @Environment(AppModel.self) private var model
+    let attempt: TestAttempt
+    let key: String
+    let number: Int
+    let wrong: Bool
+    @State private var open = false
+
+    var body: some View {
+        let q = model.core?.question(forKey: key)
+        let given = attempt.answers?[key] ?? (wrong ? model.state.mistakes[key]?.lastAnswer : nil)
+        let entry = wrong ? model.core?.correctAnswer(forKey: key) : nil
+        let expanded = wrong || open
+        VStack(alignment: .leading, spacing: 10) {
+            Button { withAnimation(Motion.out(0.3)) { open.toggle() } } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    ZStack {
+                        Circle().fill(wrong ? Moj.error.solid : Moj.success.solid)
+                        Image(systemName: wrong ? "xmark" : "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                    }
+                    .frame(width: 24, height: 24)
+                    Text("\(AR.n(number)). " + (q?.text ?? "سؤال محذوف")).mojText(15, .medium, Moj.ink)
+                        .lineSpacing(4)
+                        .lineLimit(expanded ? nil : 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !wrong {
+                        Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 11)).foregroundStyle(Moj.faint)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(wrong)
+            if expanded {
+                HStack(alignment: .top, spacing: 10) {
+                    if wrong {
+                        pill("إجابتك", text(given, q), Moj.error)
+                        pill("الصح", text(entry?.answer, q), Moj.success)
+                    } else {
+                        pill("إجابتك (صح)", text(given, q), Moj.success)
+                    }
+                }
+                .padding(.leading, 34)
+                if let e = entry?.explanation, !e.isEmpty {
+                    Text(e).mojText(13.5, .regular, Moj.inkSecondary).lineSpacing(5).padding(.leading, 34)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Moj.surface))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Moj.line, lineWidth: 1))
+    }
+
+    private func pill(_ title: String, _ value: String, _ tint: MojTint) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).mojText(11.5, .regular, tint.text)
+            Text(value).mojText(13.5, .medium, tint.text)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint.soft))
+    }
+
+    private func text(_ v: AnswerValue?, _ q: Question?) -> String {
+        guard let v else { return "ما جاوبت" }
+        switch v {
+        case .bool(let b): return b ? "صح" : "خطأ"
+        case .choice(let id): return q?.choices?.first { $0.id == id }?.text ?? id
+        }
     }
 }

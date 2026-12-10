@@ -621,25 +621,22 @@ struct MealConfirmView: View {
     }
 }
 
-/// وضع التركيز: شريط صغير فوق الملف أو الموقع، فيه البريك وزر الخروج.
+/// وضع التركيز: شريط صغير فوق الملف أو الموقع، فيه البريك بس.
+/// زر الخروج واحد، في أدوات الدرس تحت («اطلع»)، وEsc يطلعك بعد.
 struct FocusExitBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "scope").font(.system(size: 14)).foregroundStyle(Moj.tealText)
-            Text("وضع التركيز").mojText(14, .medium)
-            BreakCapsule()
-            Button { model.focus = false } label: {
-                Label("اطلع من التركيز", systemImage: "arrow.down.right.and.arrow.up.left")
+        BreakCapsule()
+            .padding(4)
+            .mojCard(radius: 999)
+            .fixedSize()
+            .frame(maxWidth: .infinity)
+            .background {
+                Button("") { model.focus = false }
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
             }
-            .buttonStyle(.moj(.primary, size: 14, height: 40))
-            .keyboardShortcut(.escape, modifiers: [])
-        }
-        .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 4)
-        .mojCard(radius: 999)
-        .fixedSize()
-        .frame(maxWidth: .infinity)
     }
 }
 

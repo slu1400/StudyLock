@@ -230,6 +230,8 @@ final class WebPool {
         // ملء الشاشة الأصلي ينفتح تحت نافذة القفل، فنستخدم بداله fullscreenScript.
         config.preferences.isElementFullscreenEnabled = false
         config.mediaTypesRequiringUserActionForPlayback = []
+        // المتصفح يعرّف نفسه كـ Safari: بعض مشغلات الفيديو ما تعرف WKWebView وتختار صيغة ما تشتغل («صيغة الفيديو غير مدعومة»).
+        config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
         let ucc = WKUserContentController()
         ucc.addUserScript(WKUserScript(source: WebGate.fullscreenScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         ucc.addUserScript(WKUserScript(source: WebGate.userScript, injectionTime: .atDocumentEnd, forMainFrameOnly: false))

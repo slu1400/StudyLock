@@ -359,23 +359,28 @@ struct SecondaryDisplayView: View {
     private func web(_ ref: LessonRef?) -> some View {
         let url = ref.flatMap { ($0.lesson.explanationURL ?? $0.subject.explanationsURL).flatMap(URL.init(string:)) }
         if let gate {
+            let scope = "screen.\(screenID)"
+            let pool = WebPool.shared
+            let chat = pool.showsChat(scope)
             VStack(spacing: 0) {
+                if !gate.pageFullscreen {
                 HStack(spacing: 6) {
                     navButton("arrow.right") { gate.webView?.goBack() }.disabled(!gate.canGoBack)
                     navButton("arrow.left") { gate.webView?.goForward() }.disabled(!gate.canGoForward)
                     navButton("arrow.clockwise") { gate.webView?.reload() }
                     if let url {
-                        Button("صفحة الدرس") { gate.webView?.load(URLRequest(url: url)) }.buttonStyle(.moj(.soft, size: 13.5, height: 34))
+                        Button("صفحة الدرس") { pool.open(url, scope: scope, chat: false) }.buttonStyle(.moj(.soft, size: 13.5, height: 34))
                     }
-                    Button("ChatGPT") { if let u = URL(string: "https://chatgpt.com") { gate.webView?.load(URLRequest(url: u)) } }
+                    Button(chat ? "رجوع للشرح" : "ChatGPT") { pool.setChat(!chat, scope: scope) }
                         .buttonStyle(.moj(.soft, size: 13.5, height: 34))
                     Spacer()
                     Text(gate.currentHost).mojText(13, .regular, Moj.muted).environment(\.layoutDirection, .leftToRight)
                 }
                 .padding(10)
                 .background(Moj.surfaceSoft)
-                WebGateView(gate: gate, startURL: url ?? URL(string: "https://chatgpt.com"))
-                    .id(loadedKey)
+                }
+                // نفس المتصفح يبقى: تغيير الدرس ما يرجعك للصفحة الأم.
+                WebGateView(gate: gate, scope: scope, chat: chat, startURL: url ?? WebPool.chatURL)
             }
             .background(Moj.surface)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))

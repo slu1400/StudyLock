@@ -146,8 +146,8 @@ final class AppModel {
     var searchQuery = ""
     /// طلب فتح صفحة معيّنة في الدرس (من البحث أو المفضلة أو «كمّل من حيث وقفت»).
     var pageJump: (lessonKey: String, index: Int)?
-    /// طلب فتح رابط في الشروحات (زر «اسأل ChatGPT»).
-    var webRequest: URL?
+    /// فيديو الشرح في ملء الشاشة (يخفي شريط وضع التركيز).
+    var webFullscreen = false
     /// رسالة هادئة تظهر فوق وتختفي.
     var toast: String?
     private var toastTask: Task<Void, Never>?
@@ -695,7 +695,8 @@ final class AppModel {
         test = nil
         result = nil
         mode = .web
-        webRequest = URL(string: "https://chatgpt.com")
+        // ChatGPT في متصفحه، والشرح يبقى على صفحته.
+        WebPool.shared.open(WebPool.chatURL, scope: "main", chat: true)
         open(lessonKey: lessonKey)
         showToast("نسخت السؤال، الصقه في ChatGPT بـ⌘V")
     }

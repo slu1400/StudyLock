@@ -26,7 +26,7 @@ struct MainShell: View {
                     }
                 }
                 VStack(spacing: 0) {
-                    if focusing {
+                    if focusing && !model.webFullscreen {
                         FocusExitBar().padding(.top, 10).padding(.bottom, 6)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     } else {

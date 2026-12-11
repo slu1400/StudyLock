@@ -213,13 +213,16 @@ struct LessonPane: View {
     @State private var gate: WebGate?
     @State private var loadFailed = false
     @State private var searching = false
+    /// كان وضع التركيز شغال قبل ملء الشاشة؟ (عشان نرجعه زي ما كان)
+    @State private var focusBeforeFullscreen: Bool?
 
     var key: String { ref.key }
+    private var webFullscreen: Bool { model.mode == .web && (gate?.pageFullscreen ?? false) }
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 12) {
-                if !model.reading {
+                if !model.reading && !webFullscreen {
                     header
                     if model.dueCount > 0 && !model.dueBannerHidden && ref.subject.hasTests { dueBanner }
                 }
@@ -229,22 +232,38 @@ struct LessonPane: View {
                 .frame(maxHeight: .infinity)
                 .animation(Motion.out(0.4), value: model.mode)
             }
-            .padding(.horizontal, model.reading ? 12 : 24).padding(.top, 4).padding(.bottom, model.reading ? 12 : 16)
-            bottomBar
+            .padding(.horizontal, webFullscreen ? 0 : (model.reading ? 12 : 24))
+            .padding(.top, webFullscreen ? 0 : 4)
+            .padding(.bottom, webFullscreen ? 0 : (model.reading ? 12 : 16))
+            if !webFullscreen { bottomBar }
         }
         .animation(Motion.out(0.5), value: model.reading)
+        .animation(Motion.out(0.35), value: webFullscreen)
         .onChange(of: jumpToken) { _, _ in applyJump() }
-        .onChange(of: model.webRequest) { _, u in
-            guard let u else { return }
-            if let wv = gate?.webView { wv.load(URLRequest(url: u)); model.webRequest = nil }
-            else { Task { @MainActor in try? await Task.sleep(for: .seconds(1.5)); model.webRequest = nil } }
+        .onChange(of: webFullscreen) { _, on in
+            model.webFullscreen = on
+            if on {
+                // ملء الشاشة: يخفي القائمة والأشرطة، والفيديو ياخذ المكان كله.
+                focusBeforeFullscreen = model.reading
+                if !model.reading { model.focus = true }
+            } else if let before = focusBeforeFullscreen {
+                focusBeforeFullscreen = nil
+                if !before && model.reading { model.focus = false }
+            }
+        }
+        .onChange(of: model.reading) { _, r in
+            // Esc أو زر «اطلع» يطلّع من ملء الشاشة بعد.
+            if !r, webFullscreen { focusBeforeFullscreen = nil; gate?.exitPageFullscreen() }
         }
         .onAppear(perform: setup)
         .onChange(of: model.mode) { _, m in
             model.markTransition()
             if m == .pdf { model.core?.reportPage(lessonKey: key, index: pdf.index) } else { model.core?.reportPage(lessonKey: key, index: -1) }
         }
-        .onDisappear { model.core?.reportPage(lessonKey: nil, index: nil) }
+        .onDisappear {
+            model.core?.reportPage(lessonKey: nil, index: nil)
+            if model.webFullscreen { model.webFullscreen = false }
+        }
     }
 
     private var jumpToken: String { model.pageJump.map { "\($0.lessonKey)@\($0.index)" } ?? "" }
@@ -268,13 +287,9 @@ struct LessonPane: View {
         pdf.onActivity = { [weak model] in model?.userActivity() }
         if model.mode == .pdf { model.core?.reportPage(lessonKey: key, index: start) } else { model.core?.reportPage(lessonKey: key, index: -1) }
         if let catalog = model.catalog {
-            let g = WebGate(navigationDomains: catalog.navigationDomains, resourceDomains: catalog.resourceDomains)
+            let g = WebGate(navigationDomains: catalog.navigationDomains, resourceDomains: catalog.resourceDomains, openSiteDomains: catalog.openSiteDomains)
             g.onVideoActivity = { [weak model] in model?.videoActivity() }
             gate = g
-        }
-        if model.webRequest != nil {
-            // الصفحة تنفتح من startURL، وبعدها نمسح الطلب.
-            Task { @MainActor in try? await Task.sleep(for: .seconds(1.5)); model.webRequest = nil }
         }
     }
 
@@ -444,26 +459,35 @@ struct LessonPane: View {
 
     private var webPane: some View {
         let lessonURL = (ref.lesson.explanationURL ?? ref.subject.explanationsURL).flatMap(URL.init(string:))
+        let pool = WebPool.shared
+        let chat = pool.showsChat("main")
+        let full = webFullscreen
         return VStack(spacing: 0) {
             if let gate {
+                if !full {
                 HStack(spacing: 6) {
                     ghostIcon("arrow.right", "رجوع") { gate.webView?.goBack() }.disabled(!gate.canGoBack).opacity(gate.canGoBack ? 1 : 0.4)
                     ghostIcon("arrow.left", "تقدم") { gate.webView?.goForward() }.disabled(!gate.canGoForward).opacity(gate.canGoForward ? 1 : 0.4)
                     ghostIcon("arrow.clockwise", "تحديث") { gate.webView?.reload() }
                     if let lessonURL {
-                        Button { gate.webView?.load(URLRequest(url: lessonURL)) } label: {
+                        // الطريقة الوحيدة اللي ترجعك لصفحة الدرس: غير كذا الصفحة تبقى على آخر شي كنت فيه.
+                        Button { pool.open(lessonURL, scope: "main", chat: false) } label: {
                             Label("صفحة الدرس", systemImage: "play.rectangle").mojText(13.5, .regular, tint.text)
                                 .padding(.horizontal, 14).padding(.vertical, 8)
                                 .background(Capsule().fill(tint.soft)).contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
+                        .help("يفتح صفحة هذا الدرس من البداية")
                     }
-                    Button { if let u = URL(string: "https://chatgpt.com") { gate.webView?.load(URLRequest(url: u)) } } label: {
-                        Text("ChatGPT").mojText(13.5, .regular, tint.text)
+                    // ChatGPT في متصفح لحاله: ترجع للشرح وتلقاه على نفس الصفحة.
+                    Button { withAnimation(Motion.out(0.3)) { pool.setChat(!chat, scope: "main") } } label: {
+                        Label(chat ? "رجوع للشرح" : "ChatGPT", systemImage: chat ? "play.rectangle.on.rectangle" : "bubble.left.and.text.bubble.right")
+                            .mojText(13.5, chat ? .medium : .regular, chat ? Color.white : tint.text)
                             .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(Capsule().fill(tint.soft)).contentShape(Capsule())
+                            .background(Capsule().fill(chat ? tint.solid : tint.soft)).contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .help(chat ? "يرجعك للشرح على نفس الصفحة اللي كنت فيها" : "يفتح ChatGPT، والشرح يبقى على صفحته")
                     HStack(spacing: 8) {
                         Image(systemName: "lock").font(.system(size: 12, weight: .semibold)).foregroundStyle(Moj.tealText)
                         Text(gate.currentHost.isEmpty ? (lessonURL?.host ?? "") : gate.currentHost)
@@ -485,12 +509,30 @@ struct LessonPane: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
                 .background(Moj.surfaceSoft)
-                WebGateView(gate: gate, startURL: model.webRequest ?? lessonURL ?? URL(string: "https://chatgpt.com"))
+                .transition(.move(edge: .top).combined(with: .opacity))
+                }
+                WebGateView(gate: gate, scope: "main", chat: chat, startURL: lessonURL ?? WebPool.chatURL)
+                    .overlay(alignment: .topLeading) {
+                        if full {
+                            Button { gate.exitPageFullscreen() } label: {
+                                Label("اطلع من ملء الشاشة", systemImage: "arrow.down.right.and.arrow.up.left")
+                                    .mojText(13, .regular, .white)
+                                    .padding(.horizontal, 12).padding(.vertical, 7)
+                                    .background(Capsule().fill(.black.opacity(0.45)))
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .opacity(0.7)
+                            .padding(12)
+                            .help("أو اضغط Esc")
+                            .transition(.opacity)
+                        }
+                    }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Moj.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(full ? Color.black : Moj.surface)
+        .clipShape(RoundedRectangle(cornerRadius: full ? 0 : 24, style: .continuous))
         .mojCard()
         .reveal(0.06)
     }

@@ -1507,6 +1507,9 @@
     "auth0.com",
     "yellowqt.com"
   ],
+  "openSiteDomains": [
+    "yellowqt.com"
+  ],
   "resourceDomains": [
     "oaistatic.com",
     "oaiusercontent.com",

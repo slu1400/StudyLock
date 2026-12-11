@@ -8,14 +8,18 @@ public struct ContentCatalog: Codable, Sendable {
     public var settings: StudySettings
     public var navigationDomains: [String]
     public var resourceDomains: [String]
+    /// مواقع شرح موثوقة: وأنت فيها، الصفحة تقدر تحمّل الفيديو والموارد من أي دومين أو IP
+    /// (مشغلات الفيديو تتغير وتجيب من خوادم ثانية). التنقل نفسه يبقى مقفول على navigationDomains.
+    public var openSiteDomains: [String]
 
     public init(version: Int = 3, subjects: [Subject], settings: StudySettings = StudySettings(),
-                navigationDomains: [String] = [], resourceDomains: [String] = []) {
+                navigationDomains: [String] = [], resourceDomains: [String] = [], openSiteDomains: [String] = []) {
         self.version = version
         self.subjects = subjects
         self.settings = settings
         self.navigationDomains = navigationDomains
         self.resourceDomains = resourceDomains
+        self.openSiteDomains = openSiteDomains
     }
 
     public init(from decoder: Decoder) throws {
@@ -25,6 +29,7 @@ public struct ContentCatalog: Codable, Sendable {
         settings = try c.decodeIfPresent(StudySettings.self, forKey: .settings) ?? StudySettings()
         navigationDomains = try c.decodeIfPresent([String].self, forKey: .navigationDomains) ?? []
         resourceDomains = try c.decodeIfPresent([String].self, forKey: .resourceDomains) ?? []
+        openSiteDomains = try c.decodeIfPresent([String].self, forKey: .openSiteDomains) ?? []
     }
 
     /// كل الدروس بمفتاحها الكامل "subject/lesson" بترتيب المحتوى.

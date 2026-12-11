@@ -189,8 +189,18 @@ enum SnapshotRunner {
         model.settingsOpen = true
         await shot("04-settings", model, dir: dir)
         model.settingsOpen = false
+        NotesStore.shared.loadIfNeeded(catalog: model.catalog)
+        if let first = model.selectedSubjects.first { model.select(tab: .subject(first.id)) }
+        let ref = model.displayLesson
+        let sample = NotesStore.shared.devSample(lessonKey: ref?.key, subjectId: ref?.subject.id)
+        NotesStore.shared.openId = sample.id
         model.setTool(.notes, open: true)
         await shot("04-notes", model, dir: dir)
+        model.notesExpanded = true
+        await shot("04-notes-expanded", model, dir: dir)
+        model.notesExpanded = false
+        NotesStore.shared.openId = nil
+        await shot("04-notes-list", model, dir: dir)
         model.setTool(.notes, open: false)
         model.select(tab: .progress)
         await shot("05-progress", model, dir: dir)

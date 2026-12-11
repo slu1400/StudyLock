@@ -267,7 +267,7 @@ final class KioskController {
         if flags.contains(.command) {
             let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
             // نخلي النسخ واللصق والتراجع والتحديد والبحث داخل التطبيق.
-            let allowed: Set<String> = ["c", "v", "x", "z", "a", "f", "=", "+", "-", "0"]
+            let allowed: Set<String> = ["c", "v", "x", "z", "a", "f", "b", "=", "+", "-", "0"]
             if allowed.contains(key) && !flags.contains(.control) && !flags.contains(.option) { return event }
             return nil
         }

@@ -82,6 +82,8 @@ final class AppModel {
     }
     /// أدوات مخفية مؤقتاً (وقت لقطة الشاشة).
     var floatsHidden = false
+    /// الملاحظات مكبّرة على قد الصفحة.
+    var notesExpanded = false
 
     func setTool(_ t: FloatTool, open: Bool) {
         var st = floats[t] ?? FloatTool.defaults[t]!

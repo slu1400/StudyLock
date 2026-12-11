@@ -1505,6 +1505,10 @@
     "openai.com",
     "auth.openai.com",
     "auth0.com",
+    "accounts.google.com",
+    "appleid.apple.com",
+    "login.live.com",
+    "login.microsoftonline.com",
     "yellowqt.com"
   ],
   "openSiteDomains": [

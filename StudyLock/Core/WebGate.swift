@@ -161,6 +161,59 @@ final class WebGate: NSObject {
     })();
     """
 
+    /// الباس كي (WebAuthn) ما يشتغل في متصفح داخل تطبيق: أبل تقفله إلا لتطبيقات المتصفحات المعتمدة
+    /// (صلاحية web-browser.public-key-credential) أو لتطبيق الموقع نفسه، والتطبيق موقّع محلياً بدون حساب مطوّر.
+    /// فبدال ما يطلع خطأ ما يفهمه أحد، صفحات تسجيل الدخول في ChatGPT تعرض شريط يوضح الطريقة البديلة،
+    /// ويصير أحمر لو الموقع حاول الباس كي وفشل.
+    static let passkeyHintScript = """
+    (function(){
+      var h = location.hostname;
+      if (!/(^|\\.)(openai\\.com|chatgpt\\.com)$/.test(h)) return;
+      if (window.__slpkInstalled) return; window.__slpkInstalled = true;
+      var bar = null, dismissed = false;
+      function show(failed){
+        if (dismissed) return;
+        if (!document.body) { document.addEventListener('DOMContentLoaded', function(){ show(failed); }); return; }
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.dir = 'rtl';
+          bar.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;max-width:560px;width:calc(100% - 32px);' +
+            'box-sizing:border-box;padding:12px 40px 12px 16px;border-radius:14px;font:14px/1.6 -apple-system,system-ui,sans-serif;' +
+            'box-shadow:0 6px 24px rgba(0,0,0,.18);text-align:right;';
+          var x = document.createElement('button');
+          x.textContent = '×';
+          x.style.cssText = 'position:absolute;top:6px;right:8px;border:0;background:none;font-size:20px;line-height:1;cursor:pointer;color:inherit;opacity:.6;';
+          x.onclick = function(){ dismissed = true; bar.remove(); };
+          bar.appendChild(x);
+          bar.appendChild(document.createElement('span'));
+          document.body.appendChild(bar);
+        }
+        bar.style.background = failed ? '#FDECEC' : '#EAF6F3';
+        bar.style.color = failed ? '#8A1F1F' : '#14524A';
+        bar.lastChild.innerHTML = (failed ? '<b>الباس كي ما يشتغل داخل StudyLock.</b> ' : '<b>الباس كي ما يشتغل هنا.</b> ') +
+          'أبل تسمح فيه للمتصفحات المعتمدة بس. اختر <b>Try another method</b> أو <b>Other ways to log in</b> ' +
+          'وسجّل برمز يوصل إيميلك، أو بـ Apple أو Google. تسجّل مرة وحدة والدخول ينحفظ.';
+      }
+      var authPage = /(^|\\.)auth\\.openai\\.com$/.test(h) || /^\\/(auth|log-?in|sign-?up)/.test(location.pathname);
+      if (authPage) show(false);
+      var c = navigator.credentials;
+      if (!c) return;
+      ['get','create'].forEach(function(n){
+        var orig = c[n]; if (typeof orig !== 'function') return;
+        try {
+          c[n] = function(opts){
+            var p = orig.apply(c, arguments);
+            var quiet = opts && opts.mediation === 'conditional';
+            if (opts && opts.publicKey && !quiet && p && p.catch) {
+              p.catch(function(){ show(true); });
+            }
+            return p;
+          };
+        } catch(e){}
+      });
+    })();
+    """
+
     /// يمنع Picture in Picture، ويبلّغ إن الفيديو شغال (نشاط).
     static let userScript = """
     (function(){
@@ -242,6 +295,7 @@ final class WebPool {
         let ucc = WKUserContentController()
         ucc.addUserScript(WKUserScript(source: WebGate.fullscreenScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         ucc.addUserScript(WKUserScript(source: WebGate.userScript, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+        ucc.addUserScript(WKUserScript(source: WebGate.passkeyHintScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.add(coordinator, name: "activity")
         ucc.add(coordinator, name: "fullscreen")
         ucc.addUserScript(WKUserScript(source: NetLog.userScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))

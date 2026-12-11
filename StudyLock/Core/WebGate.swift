@@ -8,6 +8,7 @@ import Observation
 final class WebGate: NSObject {
     let navigationDomains: [String]
     let resourceDomains: [String]
+    let openSiteDomains: [String]
     var canGoBack = false
     var canGoForward = false
     var currentHost = ""
@@ -22,9 +23,16 @@ final class WebGate: NSObject {
         webView?.evaluateJavaScript("window.__slfsExitAll && window.__slfsExitAll()")
     }
 
-    init(navigationDomains: [String], resourceDomains: [String]) {
+    init(navigationDomains: [String], resourceDomains: [String], openSiteDomains: [String] = []) {
         self.navigationDomains = navigationDomains.map { $0.lowercased() }
         self.resourceDomains = resourceDomains.map { $0.lowercased() }
+        self.openSiteDomains = openSiteDomains.map { $0.lowercased() }
+    }
+
+    /// الصفحة الحالية في موقع شرح موثوق (موارده كلها مفتوحة)؟
+    func isOpenSite(_ url: URL?) -> Bool {
+        guard let h = url?.host else { return false }
+        return Self.matches(h, openSiteDomains)
     }
 
     static func matches(_ host: String, _ domains: [String]) -> Bool {
@@ -45,6 +53,11 @@ final class WebGate: NSObject {
                      #"{"trigger":{"url-filter":"^(data|blob|about):"},"action":{"type":"ignore-previous-rules"}}"#]
         for d in Set(navigationDomains + resourceDomains) {
             rules.append(#"{"trigger":{"url-filter":"^https?://([^/:]+\\.)?"# + esc(d) + #"[:/]"},"action":{"type":"ignore-previous-rules"}}"#)
+        }
+        // في مواقع الشرح الموثوقة: الفيديو والموارد من أي دومين أو IP.
+        if !openSiteDomains.isEmpty {
+            let doms = openSiteDomains.map { "\"*\($0)\"" }.joined(separator: ",")
+            rules.append(#"{"trigger":{"url-filter":".*","if-domain":["# + doms + #"]},"action":{"type":"ignore-previous-rules"}}"#)
         }
         return "[" + rules.joined(separator: ",") + "]"
     }
@@ -313,7 +326,9 @@ struct WebGateView: NSViewRepresentable {
             if action.shouldPerformDownload { return decisionHandler(.cancel) }
             // الإطارات الفرعية (مثل مشغل الفيديو) تمشي على قواعد الموارد.
             if action.targetFrame?.isMainFrame == false {
-                let ok = gate.isAllowedNavigation(url) || (url.host.map { WebGate.matches($0, gate.resourceDomains) } ?? false)
+                var ok = gate.isAllowedNavigation(url) || (url.host.map { WebGate.matches($0, gate.resourceDomains) } ?? false)
+                // موقع شرح موثوق: مشغل الفيديو يجي من أي مكان، بس الضغط على روابط داخله ما يفتح مواقع ثانية.
+                if !ok, gate.isOpenSite(webView.url), action.navigationType != .linkActivated { ok = true }
                 return decisionHandler(ok ? .allow : .cancel)
             }
             if gate.isAllowedNavigation(url) {

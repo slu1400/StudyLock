@@ -414,7 +414,7 @@ struct SecondaryDisplayView: View {
         pdf.onActivity = { [weak model] in model?.userActivity() }
         pdf.onPage = { [weak model] _ in model?.userActivity() }
         if gate == nil, let catalog = model.catalog {
-            let g = WebGate(navigationDomains: catalog.navigationDomains, resourceDomains: catalog.resourceDomains)
+            let g = WebGate(navigationDomains: catalog.navigationDomains, resourceDomains: catalog.resourceDomains, openSiteDomains: catalog.openSiteDomains)
             g.onVideoActivity = { [weak model] in model?.videoActivity() }
             gate = g
         }

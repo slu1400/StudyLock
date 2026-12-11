@@ -287,7 +287,7 @@ struct LessonPane: View {
         pdf.onActivity = { [weak model] in model?.userActivity() }
         if model.mode == .pdf { model.core?.reportPage(lessonKey: key, index: start) } else { model.core?.reportPage(lessonKey: key, index: -1) }
         if let catalog = model.catalog {
-            let g = WebGate(navigationDomains: catalog.navigationDomains, resourceDomains: catalog.resourceDomains)
+            let g = WebGate(navigationDomains: catalog.navigationDomains, resourceDomains: catalog.resourceDomains, openSiteDomains: catalog.openSiteDomains)
             g.onVideoActivity = { [weak model] in model?.videoActivity() }
             gate = g
         }

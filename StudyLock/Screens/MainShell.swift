@@ -36,26 +36,27 @@ struct MainShell: View {
                         StudyPausedBanner().padding(.horizontal, 24).padding(.bottom, 10)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    Group {
+                    // ZStack مو Group: وقت التبديل الشاشتين موجودات مع بعض، وفي VStack كانوا يتقاسمون الطول ويقفزون.
+                    ZStack(alignment: .top) {
                         switch model.tab {
                         case .today:
                             TodayView().padding(.horizontal, 24).padding(.bottom, 24)
-                                .transition(.opacity.combined(with: .offset(y: 10)))
+                                .transition(Motion.screen)
                         case .favorites:
                             FavoritesView().padding(.horizontal, 24).padding(.bottom, 24)
-                                .transition(.opacity.combined(with: .offset(y: 10)))
+                                .transition(Motion.screen)
                         case .subject(let id):
                             if let s = model.catalog?.subject(id: id) {
                                 SubjectView(subject: s, narrow: true)
                                     .id(id)
-                                    .transition(.opacity.combined(with: .offset(y: 10)))
+                                    .transition(Motion.screen)
                             }
                         case .progress:
                             ProgressScreen().padding(.horizontal, 24).padding(.bottom, 24)
-                                .transition(.opacity.combined(with: .offset(y: 10)))
+                                .transition(Motion.screen)
                         case .mistakes:
                             MistakesView().padding(.horizontal, 24).padding(.bottom, 24)
-                                .transition(.opacity.combined(with: .offset(y: 10)))
+                                .transition(Motion.screen)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

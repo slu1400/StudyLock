@@ -761,13 +761,14 @@ final class AppModel {
 
     func submitTest() {
         guard let t = test else { return }
-        do {
-            var r: TestResult?
-            // نسكّر الاختبار قبل ما تتغير الحالة (البريك ممكن يبدأ بعد التسليم مباشرة).
+        var r: TestResult?
+        do { try perform { r = try $0.submitTest(answers: t.answers) } } catch { NSSound.beep() }
+        // الاختبار يروح والنتيجة تجي في نفس الحركة، فتتلاشى وحدة فوق الثانية بدون ما تومض الشاشة الرئيسية بينهم.
+        // (لو بدأ البريك بعد التسليم، الانتقال للبريك سكّر الاختبار أصلاً.)
+        withAnimation(Motion.out(0.45)) {
             test = nil
-            try perform { r = try $0.submitTest(answers: t.answers) }
-            if let r, !r.finishedPeriod { withAnimation(Motion.out(0.6)) { result = r } }
-        } catch { NSSound.beep() }
+            if let r, !r.finishedPeriod { result = r }
+        }
     }
 
     func abandonTest() {

@@ -44,7 +44,8 @@ struct TestView: View {
                     .help("التصحيح الفوري: تضغط الإجابة ويطلع لك صح أو خطأ، وينقلك للسؤال اللي بعده")
                 }
 
-                // السؤال
+                // السؤال (داخل ZStack عشان السؤال القديم والجديد يتلاشون فوق بعض بدل ما ينرصّون ويقفز التصميم)
+                ZStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("سؤال \(AR.n(t.index + 1)) من \(AR.n(n))، " + (q.question.type == .truefalse ? "صح أو خطأ" : "اختر الإجابة الصحيحة"))
@@ -79,6 +80,7 @@ struct TestView: View {
                 .mojCard(radius: 24)
                 .id(q.key)
                 .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity))
+                }
 
                 ChoicesGrid(question: q, selected: t.answers[q.key], checked: check) { v in pick(q.key, v) }
                     .id("c-" + q.key)

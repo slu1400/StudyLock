@@ -36,7 +36,7 @@ struct ProgressScreen: View {
                 .fixedSize()
             }
             .reveal()
-            Group {
+            ZStack(alignment: .top) {
                 if section == 0 { SubjectsProgress().transition(.opacity.combined(with: .offset(y: 10))) }
                 else { StatsView().transition(.opacity.combined(with: .offset(y: 10))) }
             }
@@ -110,8 +110,8 @@ struct SubjectCard: View {
             }
             ZStack {
                 WaterTank(fraction: max(f, 0.04), cornerRadius: 18, tint: t)
-                CountUp(target: f * 100, suffix: "%").font(MojFont.display(40, .semibold))
-                    .foregroundStyle(f >= 0.55 ? Color.white : t.text)
+                // الرقم أبيض تحت الماء وبلون المادة فوقه، فيبان دايماً.
+                TankPercent(fraction: f, tint: t, size: 40)
             }
             .frame(height: 120)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
@@ -601,7 +601,7 @@ struct TestHistoryView: View {
         HStack(alignment: .top, spacing: 20) {
             list(Array(all), selected: selected?.id)
                 .frame(width: 380)
-            Group {
+            ZStack(alignment: .top) {
                 if let a = selected { detail(a).id(a.id).transition(.opacity) }
                 else {
                     VStack(spacing: 8) {

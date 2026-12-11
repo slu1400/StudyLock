@@ -15,6 +15,15 @@ enum Motion {
     static let reveal = out(0.7)
     /// التأخير المتدرّج بين عناصر القوائم.
     static func stagger(_ i: Int, base: Double = 0) -> Double { base + 0.05 * Double(min(i, 12)) }
+    /// تبديل الشاشات: القديمة تختفي بسرعة، والجديدة تدخل بعدها بانزلاق خفيف، عشان ما يتراكبون.
+    static var screen: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.combined(with: .offset(y: 12)).animation(out(0.45).delay(0.05)),
+            removal: .opacity.animation(.easeOut(duration: 0.12))
+        )
+    }
+    /// النوافذ المنبثقة (الإعدادات، البحث، التقارير…): تكبر من ٠٫٩٦ مع تلاشي.
+    static var pop: AnyTransition { .scale(scale: 0.96).combined(with: .opacity) }
 }
 
 private struct AmbientKey: EnvironmentKey { static let defaultValue = true }
@@ -55,14 +64,18 @@ extension View {
     }
 }
 
-/// مرور الماوس: ارتفاع نقطتين (0.2 ث).
+/// مرور الماوس: ارتفاع نقطتين + ظل محايد أكبر شوي (0.2 ث). الداكن بدون ظل.
 struct HoverLift: ViewModifier {
     var amount: CGFloat = 2
     @State private var over = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
+        let on = over && !reduceMotion
         content
-            .offset(y: over && !reduceMotion ? -amount : 0)
+            .compositingGroup()
+            .shadow(color: .black.opacity(on && scheme != .dark ? 0.08 : 0), radius: on ? 12 : 6, y: on ? 8 : 4)
+            .offset(y: on ? -amount : 0)
             .animation(.easeOut(duration: 0.2), value: over)
             .onHover { over = $0 }
     }
@@ -209,6 +222,8 @@ struct ProgressRing: View {
             Circle().trim(from: 0, to: max(0.001, shown))
                 .stroke(tint.solid, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+                // بدون هذا الصفر يطلع نقطة صغيرة (رأس الخط المدوّر).
+                .opacity(shown > 0.005 ? 1 : 0)
         }
         .frame(width: size, height: size)
         .onAppear { withAnimation(Motion.slowSpring.delay(0.2)) { shown = fraction } }
@@ -340,6 +355,42 @@ struct WaterTank: View {
         }
         .accessibilityElement()
         .accessibilityLabel("التقدم \(AR.percent(fraction * 100))")
+    }
+}
+
+/// نسبة فوق الخزان: الجزء اللي تحت الماء أبيض واللي فوقه بلون المادة، عشان الرقم يبان دايماً
+/// (قبل كان لون واحد ويضيع لما الماء يوصل نص الرقم).
+struct TankPercent: View {
+    var fraction: Double
+    var tint: MojTint
+    var size: CGFloat = 40
+    @State private var shown: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            // الخزان يرسم ٤٪ كحد أدنى، فالقناع يمشي معه، بس الرقم نفسه يبقى الحقيقي (0٪ مو 4٪).
+            let level = max(0.04, min(1, shown)) * geo.size.height
+            // القناع لازم يكون بحجم الخزان كامل (مو بحجم النص)، عشان حد الأبيض يطابق سطح الماء.
+            ZStack {
+                label.foregroundStyle(tint.text)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                label.foregroundStyle(Color.white)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .mask(alignment: .bottom) { Rectangle().frame(height: max(0, level - 2)) }
+            }
+        }
+        .onAppear {
+            if reduceMotion { shown = fraction } else { withAnimation(Motion.slowSpring.delay(0.15)) { shown = fraction } }
+        }
+        .onChange(of: fraction) { _, v in
+            if reduceMotion { shown = v } else { withAnimation(Motion.slowSpring) { shown = v } }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var label: some View {
+        CountUp(target: fraction * 100, suffix: "%").font(MojFont.display(size, .semibold))
     }
 }
 
@@ -532,7 +583,7 @@ struct CountUp: View {
     var body: some View {
         CountingText(value: v, suffix: suffix)
             .onAppear { if reduceMotion { v = target } else { withAnimation(Motion.out(duration)) { v = target } } }
-            .onChange(of: target) { _, t in withAnimation(Motion.out(1.4)) { v = t } }
+            .onChange(of: target) { _, t in if reduceMotion { v = t } else { withAnimation(Motion.out(1.4)) { v = t } } }
     }
 }
 

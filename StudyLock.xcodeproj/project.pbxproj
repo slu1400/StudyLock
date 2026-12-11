@@ -38,6 +38,7 @@
 		75A30353ACF3B2F11C9B5889 /* Typography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 447A43B63F1E063AA61EE751 /* Typography.swift */; };
 		83C5822532B649AD295AED39 /* ContentModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F563BF81AB6AD83BA8C88D0 /* ContentModels.swift */; };
 		8514640EECE487780BF141A8 /* ContentLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3206343E54C0F0445A8E37DD /* ContentLoader.swift */; };
+		DED011178A5B39258B6F4205 /* NotesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8774DF069A967771A7546427 /* NotesStore.swift */; };
 		8E771EC8305C78D71EDEBBC2 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9DBBE3AF7DA18465924D3F5 /* AppModel.swift */; };
 		93097DA5A69D043DCC89D16C /* GuardProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CA5BDBCADD18E45A1ECC2E2 /* GuardProtocol.swift */; };
 		9B648B5D550DD0C4C169A40A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6BC64858C69BE25BA1AE8C0F /* Cocoa.framework */; };
@@ -62,6 +63,8 @@
 		EDA11FA15AC3677C7496A05C /* Content in Resources */ = {isa = PBXBuildFile; fileRef = D9B7223B3A700535867C1B96 /* Content */; };
 		F6C89E3728AAAF7444266244 /* WebGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18D512CDB3BA0C0E5D2EC953 /* WebGate.swift */; };
 		FF0DF725E7AD9C18BC407E11 /* ToolPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 638935FA3074E16530D75CBD /* ToolPanels.swift */; };
+		A515B40B0855ABAD2883A9A1 /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC74676B56353B3C9BAD050F /* NotesView.swift */; };
+		A1AB580810E0651815574FA9 /* NoteEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79EDB009DFEBD45DE5960056 /* NoteEditor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -104,6 +107,7 @@
 		2BD5E6A20F57BC5661922049 /* ContentFiles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentFiles.swift; sourceTree = "<group>"; };
 		2FC0F600579984CBC6B68954 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		3206343E54C0F0445A8E37DD /* ContentLoader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentLoader.swift; sourceTree = "<group>"; };
+		8774DF069A967771A7546427 /* NotesStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotesStore.swift; sourceTree = "<group>"; };
 		3280F8E7EFDA9FC281DF6583 /* DevTools.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DevTools.swift; sourceTree = "<group>"; };
 		3DE538B8E9D395EA2C97897E /* Installer */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; path = Installer; sourceTree = "<group>"; };
 		447A43B63F1E063AA61EE751 /* Typography.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Typography.swift; sourceTree = "<group>"; };
@@ -114,6 +118,8 @@
 		5B0A1275D0C9D2F65E23659D /* StudyLockGuard */ = {isa = PBXFileReference; includeInIndex = 0; path = StudyLockGuard; sourceTree = BUILT_PRODUCTS_DIR; };
 		62160F26A5E4C134D09DFC78 /* SystemStatus.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SystemStatus.swift; sourceTree = "<group>"; };
 		638935FA3074E16530D75CBD /* ToolPanels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ToolPanels.swift; sourceTree = "<group>"; };
+		BC74676B56353B3C9BAD050F /* NotesView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotesView.swift; sourceTree = "<group>"; };
+		79EDB009DFEBD45DE5960056 /* NoteEditor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NoteEditor.swift; sourceTree = "<group>"; };
 		6425E715BE15D33828E77882 /* GuardClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GuardClient.swift; sourceTree = "<group>"; };
 		64552C0AE33ABB1651A9F4CD /* uninstall.command */ = {isa = PBXFileReference; includeInIndex = 1; path = uninstall.command; sourceTree = "<group>"; };
 		6BC64858C69BE25BA1AE8C0F /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
@@ -177,6 +183,7 @@
 			isa = PBXGroup;
 			children = (
 				3206343E54C0F0445A8E37DD /* ContentLoader.swift */,
+				8774DF069A967771A7546427 /* NotesStore.swift */,
 				3280F8E7EFDA9FC281DF6583 /* DevTools.swift */,
 				6425E715BE15D33828E77882 /* GuardClient.swift */,
 				D912108915147509702B5544 /* GuardInstaller.swift */,
@@ -244,6 +251,8 @@
 				BA2E05B03F3118C88CD5AE63 /* SubjectView.swift */,
 				A1746530EC69C030E6278587 /* TestView.swift */,
 				638935FA3074E16530D75CBD /* ToolPanels.swift */,
+				BC74676B56353B3C9BAD050F /* NotesView.swift */,
+				79EDB009DFEBD45DE5960056 /* NoteEditor.swift */,
 			);
 			name = Screens;
 			path = Screens;
@@ -486,6 +495,7 @@
 				2F5F791E970CE195EAB621C7 /* RootView.swift in Sources */,
 				4D1A232F5F5CB282514726BC /* StudyLockApp.swift in Sources */,
 				8514640EECE487780BF141A8 /* ContentLoader.swift in Sources */,
+				DED011178A5B39258B6F4205 /* NotesStore.swift in Sources */,
 				B30DD0B430B97C789E8AB972 /* DevTools.swift in Sources */,
 				9EE1FBB7CF96BE2F19DAF1CD /* GuardClient.swift in Sources */,
 				D2E39D7D465954E83652CFFB /* GuardInstaller.swift in Sources */,
@@ -508,6 +518,8 @@
 				3768798C80C1C642A413E490 /* SubjectView.swift in Sources */,
 				A7C9B15896DCC758F643FD7E /* TestView.swift in Sources */,
 				FF0DF725E7AD9C18BC407E11 /* ToolPanels.swift in Sources */,
+				A515B40B0855ABAD2883A9A1 /* NotesView.swift in Sources */,
+				A1AB580810E0651815574FA9 /* NoteEditor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

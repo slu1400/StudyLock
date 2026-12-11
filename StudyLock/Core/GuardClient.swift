@@ -252,6 +252,15 @@ final class GuardClient {
     var canFinishPrayer: Bool { engine.canFinishPrayer }
     func takeBankBreak(minutes: Double) throws { if mode == .local { try engine.takeBankBreak(minutes: minutes) } else { try send(.takeBankBreak(minutes: minutes)) } }
     var canUndoMeal: Bool { engine.canUndoMeal }
+    var isBreakOfferPending: Bool { engine.isBreakOfferPending }
+    var breakOfferRemaining: TimeInterval? { engine.breakOfferRemaining }
+    func answerBreakOffer(takeNow: Bool) throws {
+        if mode == .local { try engine.answerBreakOffer(takeNow: takeNow) } else { try send(.answerBreakOffer(takeNow: takeNow)) }
+    }
+    var canExtendBreak: Bool { engine.canExtendBreak }
+    func extendBreak(minutes: Double) throws {
+        if mode == .local { try engine.extendBreak(minutes: minutes) } else { try send(.extendBreak(minutes: minutes)) }
+    }
     func undoMeal() throws { if mode == .local { try engine.undoMeal() } else { try send(.undoMeal) } }
     func restoreMeal(token: String) throws {
         if mode == .local { try engine.restoreMeal(token: token) } else { try send(.restoreMeal(token: token)) }

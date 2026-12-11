@@ -93,14 +93,21 @@ final class EngineTests: XCTestCase {
         try start()
         XCTAssertEqual(engine.state.phase, .studying)
         run(seconds: 50 * 60)
+        XCTAssertTrue(engine.isBreakOfferPending, "يسأل أول")
+        try engine.answerBreakOffer(takeNow: true)
         XCTAssertEqual(engine.state.phase, .shortBreak)
         run(seconds: 10 * 60, active: false)
         XCTAssertEqual(engine.state.phase, .studying)
         XCTAssertEqual(engine.state.studySecondsSinceBreak, 0, accuracy: 2)
         run(seconds: 50 * 60)
+        XCTAssertTrue(engine.isBreakOfferPending)
+        // ما جاوب: يبدأ البريك لحاله بعد دقيقتين.
+        run(seconds: Int(StateEngine.breakOfferSeconds) + 1)
         XCTAssertEqual(engine.state.phase, .shortBreak)
+        XCTAssertNil(engine.state.breakOfferAt)
         try engine.endAwayEarly()
         run(seconds: 50 * 60)
+        try engine.answerBreakOffer(takeNow: true)
         XCTAssertEqual(engine.state.phase, .longBreak)
     }
 
@@ -122,7 +129,9 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(engine.state.phase, .testing)
         XCTAssertTrue(engine.state.breakDue)
         let r = try engine.submitTest(answers: answers(paper, correct: 10))
-        XCTAssertTrue(r.breakStarted)
+        XCTAssertFalse(r.breakStarted, "بعد الاختبار يسأل أول")
+        XCTAssertTrue(engine.isBreakOfferPending)
+        try engine.answerBreakOffer(takeNow: true)
         XCTAssertEqual(engine.state.phase, .shortBreak)
     }
 
@@ -273,6 +282,7 @@ final class EngineTests: XCTestCase {
     func testBreakRunsWhilePoweredOff() throws {
         try start()
         run(seconds: 50 * 60)
+        try engine.answerBreakOffer(takeNow: true)
         XCTAssertEqual(engine.state.phase, .shortBreak)
         clock.powerOff(for: 15 * 60)
         engine.tick()
@@ -676,12 +686,15 @@ final class EngineTests: XCTestCase {
         engine.setScreenOff(false)
         clock.advance(1)
         engine.tick()
+        XCTAssertTrue(engine.isBreakOfferPending, "رجعت: يسألك عن البريك")
+        try engine.answerBreakOffer(takeNow: true)
         XCTAssertTrue(engine.state.phase == .shortBreak || engine.state.phase == .longBreak, "رجعت: يبدأ البريك")
     }
 
     func testReturningEarlyFromABreakRefundsTheRestToTheBank() throws {
         try start()
         run(seconds: Int(engine.breakThreshold) + 5)
+        try engine.answerBreakOffer(takeNow: true)
         XCTAssertTrue(engine.state.phase == .shortBreak || engine.state.phase == .longBreak)
         let total = engine.awayRemaining ?? 0
         run(seconds: 60, active: false)
@@ -690,6 +703,64 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(engine.breakBank, total - 60, accuracy: 3)
         XCTAssertThrowsError(try engine.endAwayEarly(), "الضغطة الثانية ما تسوي شي")
         XCTAssertEqual(engine.breakBank, total - 60, accuracy: 3)
+    }
+
+    func testBreakOfferCanGoToTheBank() throws {
+        try start()
+        run(seconds: Int(engine.breakThreshold))
+        XCTAssertTrue(engine.isBreakOfferPending)
+        let studied = engine.state.studySecondsSinceBreak
+        run(seconds: 60)
+        XCTAssertEqual(engine.state.studySecondsSinceBreak, studied, accuracy: 1, "العداد واقف وهو يسأل")
+        XCTAssertEqual(engine.state.phase, .studying)
+        try engine.answerBreakOffer(takeNow: false)
+        XCTAssertFalse(engine.isBreakOfferPending)
+        XCTAssertEqual(engine.state.phase, .studying)
+        XCTAssertEqual(engine.breakBank, engine.settings.shortBreakMinutes * 60, accuracy: 1)
+        XCTAssertEqual(engine.state.studySecondsSinceBreak, 0, accuracy: 1)
+        XCTAssertThrowsError(try engine.answerBreakOffer(takeNow: true), "ما فيه سؤال")
+    }
+
+    func testBreakOfferWaitsForPrayerAndMeal() throws {
+        try start()
+        run(seconds: Int(engine.breakThreshold))
+        XCTAssertTrue(engine.isBreakOfferPending)
+        // أكل وهو يسأل: السؤال يروح، وبعد الأكل يرجع من جديد.
+        try engine.startMeal()
+        XCTAssertNil(engine.state.breakOfferAt)
+        try engine.endAwayEarly()
+        clock.advance(1); engine.tick(); engine.reportActivity()
+        XCTAssertTrue(engine.isBreakOfferPending)
+        // «وقفت مذاكرة»: ما يبدأ البريك لحاله، ولما يرجع ياخذ وقته كامل.
+        try engine.stopStudying()
+        run(seconds: 5 * 60)
+        XCTAssertEqual(engine.state.phase, .studying)
+        engine.resumeStudying()
+        run(seconds: Int(StateEngine.breakOfferSeconds) - 10)
+        XCTAssertEqual(engine.state.phase, .studying)
+        XCTAssertTrue(engine.isBreakOfferPending)
+        run(seconds: 20)
+        XCTAssertTrue(engine.state.phase == .shortBreak || engine.state.phase == .longBreak)
+    }
+
+    func testExtendBreakFromTheBank() throws {
+        try start()
+        var st = engine.state
+        st.breakBank = 20 * 60
+        engine.adopt(st, now: engine.now)
+        XCTAssertFalse(engine.canExtendBreak, "ما فيه بريك")
+        XCTAssertThrowsError(try engine.extendBreak(minutes: 5))
+        run(seconds: Int(engine.breakThreshold))
+        try engine.answerBreakOffer(takeNow: true)
+        let left = engine.awayRemaining ?? 0
+        XCTAssertTrue(engine.canExtendBreak)
+        try engine.extendBreak(minutes: 5)
+        XCTAssertEqual(engine.awayRemaining ?? 0, left + 5 * 60, accuracy: 1)
+        XCTAssertEqual(engine.breakBank, 15 * 60, accuracy: 1)
+        XCTAssertThrowsError(try engine.extendBreak(minutes: 30), "أكثر من الرصيد")
+        try engine.extendBreak(minutes: 15)
+        XCTAssertEqual(engine.breakBank, 0, accuracy: 1)
+        XCTAssertFalse(engine.canExtendBreak)
     }
 
     func testOneTimeGrantAddsALongBreakOnce() throws {

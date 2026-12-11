@@ -50,6 +50,10 @@ public enum GuardRequest: Codable, Sendable {
     case setPrefs(StudyPrefs, token: String?)
     case postponeBreak
     case takeBankBreak(minutes: Double)
+    /// جواب «تبي البريك الحين ولا للرصيد؟».
+    case answerBreakOffer(takeNow: Bool)
+    /// يمدد البريك الحالي من الرصيد.
+    case extendBreak(minutes: Double)
     case finishPrayer
     case undoMeal
     case restoreMeal(token: String)

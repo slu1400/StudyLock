@@ -172,7 +172,7 @@ struct AwayCapsuleView: View {
         case .tucked: return CGSize(width: max(notchWidth + 28, 120), height: barH + 4)
         case .ears: return CGSize(width: max(notchWidth, 60) + 190, height: barH)
         case .toast: return CGSize(width: max(notchWidth + 200, 400), height: barH + 64)
-        case .open: return CGSize(width: max(notchWidth + 220, 440), height: barH + 150)
+        case .open: return CGSize(width: max(notchWidth + 220, 440), height: barH + 150 + (canExtend(model.state.phase) ? 44 : 0))
         }
     }
 
@@ -206,7 +206,8 @@ struct AwayCapsuleView: View {
                         .symbolEffect(.bounce, options: .repeat(2), value: s == .toast)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("باقي دقيقة").font(MojFont.display(17, .bold)).foregroundStyle(.white)
-                        Text("احفظ شغلك، بعدها نرجع للمذاكرة").font(MojFont.text(13)).foregroundStyle(.white.opacity(0.7))
+                        Text(model.core?.canExtendBreak == true ? "قرّب الماوس لو تبي تزيد من رصيدك" : "احفظ شغلك، بعدها نرجع للمذاكرة")
+                            .font(MojFont.text(13)).foregroundStyle(.white.opacity(0.7))
                     }
                     Spacer()
                     Text(AR.clock(remaining)).font(MojFont.display(22, .bold)).monospacedDigit().foregroundStyle(.orange)
@@ -253,9 +254,41 @@ struct AwayCapsuleView: View {
                     }
                 }
                 .padding(.horizontal, 18).padding(.top, 14)
+                if canExtend(phase) { extendRow.padding(.horizontal, 18).padding(.top, 10) }
             }
             .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
         }
+    }
+
+    private func canExtend(_ p: Phase) -> Bool {
+        (p == .shortBreak || p == .longBreak) && model.core?.canExtendBreak == true
+    }
+
+    /// «زيد من رصيدك»: يمدد البريك الحالي من رصيد البريك، متى ما بغيت.
+    private var extendRow: some View {
+        let bank = Int(((model.core?.breakBank ?? 0) / 60).rounded(.down))
+        let options = Array(Set([5, 10, 15, bank].filter { $0 >= 1 && $0 <= bank })).sorted()
+        return HStack(spacing: 6) {
+            Image(systemName: "plus.circle.fill").font(.system(size: 13)).foregroundStyle(islandTint(.shortBreak))
+            Text("زيد من رصيدك (\(AR.n(bank)) د)").font(MojFont.text(13)).foregroundStyle(.white.opacity(0.75))
+                .lineLimit(1).fixedSize()
+            Spacer(minLength: 4)
+            ForEach(options, id: \.self) { m in
+                Button { withAnimation(spring) { model.extendBreak(minutes: Double(m)) } } label: {
+                    Text(m == bank && ![5, 10, 15].contains(m) ? "كله +\(AR.n(m))" : "+\(AR.n(m)) د")
+                        .font(MojFont.text(13, .medium)).monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11).frame(height: 30)
+                        .background(Capsule().fill(islandTint(.shortBreak).opacity(0.22)))
+                        .overlay(Capsule().stroke(islandTint(.shortBreak).opacity(0.45), lineWidth: 1))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressScale(scale: 0.94))
+                .help("يزيد البريك \(AR.minutesWord(m)) من رصيدك")
+            }
+        }
+        .frame(height: 34)
+        .transition(.opacity)
     }
 
     private func ring(phase: Phase, remaining: TimeInterval, tint: Color) -> some View {
@@ -362,6 +395,79 @@ struct PresencePrompt: View {
         .padding(32)
         .frame(width: 460)
         .mojCard()
+    }
+}
+
+/// «جا وقت البريك»: تاخذه الحين، ولا تحطه في رصيدك وتكمل؟ لو ما جاوب يبدأ لحاله بعد دقيقتين.
+struct BreakOfferPrompt: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
+    var body: some View {
+        let core = model.core
+        let long = core?.nextBreakIsLong == true
+        let mins = Int(long ? model.settings.longBreakMinutes : model.settings.shortBreakMinutes)
+        let bank = Int(((core?.breakBank ?? 0) / 60).rounded(.down))
+        let maxBank = Int(StateEngine.maxBankSeconds / 60)
+        let room = max(0, maxBank - bank)
+        VStack(spacing: 18) {
+            Image(systemName: long ? "sofa.fill" : "cup.and.saucer.fill").font(.system(size: 28)).foregroundStyle(Moj.tealText)
+                .frame(width: 64, height: 64).background(Circle().fill(Moj.mint))
+                .scaleEffect(appeared ? 1 : 0.6)
+                .symbolEffect(.bounce, value: appeared)
+            VStack(spacing: 6) {
+                Text(long ? "جا وقت البريك الطويل" : "جا وقت البريك").mojDisplay(30, .bold)
+                Text("\(AR.minutesWord(mins)) لك. تبيها الحين، ولا تحطها في رصيدك وتكمل مذاكرة؟")
+                    .mojText(16, .regular, Moj.inkSecondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 12) {
+                Button { model.answerBreakOffer(takeNow: true) } label: {
+                    Label("خذه الحين", systemImage: "cup.and.saucer.fill")
+                }
+                .buttonStyle(.moj(.teal, expand: true))
+                .keyboardShortcut(.defaultAction)
+                Button { model.answerBreakOffer(takeNow: false) } label: {
+                    Label("حطه في الرصيد", systemImage: "tray.and.arrow.down.fill")
+                }
+                .buttonStyle(.moj(.outline, expand: true))
+            }
+            HStack(spacing: 6) {
+                Label("رصيدك \(AR.minutesWord(bank))", systemImage: "clock.arrow.circlepath")
+                if mins > room {
+                    Text("· يتسع لـ\(AR.minutesWord(room)) بس")
+                }
+            }
+            .mojText(13.5, .medium, Moj.tealText)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Capsule().fill(Moj.mint.opacity(0.6)))
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                let left = model.core?.breakOfferRemaining ?? StateEngine.breakOfferSeconds
+                VStack(spacing: 8) {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Moj.line)
+                            Capsule().fill(Moj.tealText.opacity(0.7))
+                                .frame(width: geo.size.width * CGFloat(left / StateEngine.breakOfferSeconds))
+                                .animation(reduceMotion ? nil : .linear(duration: 1), value: left)
+                        }
+                    }
+                    .frame(height: 4)
+                    Text("لو ما اخترت، البريك يبدأ لحاله بعد \(AR.clock(left))")
+                        .mojText(13, .regular, Moj.muted).monospacedDigit()
+                        .contentTransition(.numericText(countsDown: true))
+                }
+            }
+            Text("العداد واقف لين تختار، والرصيد تاخذه متى ما بغيت من قائمة البريك.").mojText(12.5, .regular, Moj.muted)
+                .multilineTextAlignment(.center)
+        }
+        .padding(32)
+        .frame(width: 480)
+        .mojCard()
+        .onAppear {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.7)) { appeared = true }
+        }
     }
 }
 

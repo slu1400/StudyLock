@@ -193,6 +193,9 @@ public struct CoreState: Codable, Sendable {
     public var breakBank: Double?
     /// البريك الحالي من الرصيد: لما يخلص، عداد المذاكرة يكمل من حيث وقف.
     public var bankBreak: Bool?
+    /// وقت ظهور سؤال «تبي البريك الحين ولا تحطه في الرصيد؟». العداد واقف لين يجاوب،
+    /// ولو ما جاوب خلال دقيقتين يبدأ البريك لحاله.
+    public var breakOfferAt: Date?
     /// قفل الصلاة الحالي.
     public var prayerLock: PrayerLock?
     /// الصلوات اللي انقفل لها اليوم (مفتاح اليوم + اسم الصلاة).

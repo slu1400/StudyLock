@@ -137,6 +137,7 @@ final class AppModel {
     @ObservationIgnored private var displayAssertion: IOPMAssertionID = 0
     @ObservationIgnored private var presenceObservers: [(NotificationCenter, NSObjectProtocol)] = []
     @ObservationIgnored private var promptSoundFor: Date?
+    @ObservationIgnored private var offerSoundFor: Date?
     var flashcardsOpen = false
     /// سجل الاختبارات (يفتح من «تقدمي» و«أخطائي» وشاشة النتيجة).
     var historyOpen = false
@@ -386,6 +387,10 @@ final class AppModel {
             promptSoundFor = p
             Sounds.play(.lastMinute)
         }
+        if let p = state.breakOfferAt, offerSoundFor != p, state.phase == .studying {
+            offerSoundFor = p
+            Sounds.play(.lastMinute)
+        }
     }
 
     var isCountingPaused: Bool { _ = tickCount; return core?.isCountingPaused ?? false }
@@ -549,6 +554,24 @@ final class AppModel {
 
     func finishPrayer() {
         do { try perform { try $0.finishPrayer() } } catch { NSSound.beep() }
+    }
+
+    /// جواب «تبي البريك الحين ولا تحطه في الرصيد؟».
+    func answerBreakOffer(takeNow: Bool) {
+        do {
+            try perform { try $0.answerBreakOffer(takeNow: takeNow) }
+            if !takeNow {
+                showToast("انحط البريك في رصيدك، ورصيدك صار \(AR.minutesWord(Int(((core?.breakBank ?? 0) / 60).rounded())))")
+            }
+        } catch { NSSound.beep() }
+    }
+
+    /// يزيد البريك الحالي من الرصيد.
+    func extendBreak(minutes: Double) {
+        do {
+            try perform { try $0.extendBreak(minutes: minutes) }
+            Sounds.play(.lastMinute)
+        } catch { NSSound.beep() }
     }
 
     func postponeBreak() {

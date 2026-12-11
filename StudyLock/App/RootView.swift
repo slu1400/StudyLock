@@ -117,6 +117,11 @@ struct RootView: View {
             Color.black.opacity(0.4).ignoresSafeArea()
             PresencePrompt().transition(.scale(scale: 0.96).combined(with: .opacity))
         }
+        if model.state.phase == .studying && model.state.breakOfferAt != nil && model.state.prayerLock == nil
+            && model.state.idlePromptAt == nil && model.test == nil && !model.showGuardian {
+            Color.black.opacity(0.4).ignoresSafeArea().transition(.opacity)
+            BreakOfferPrompt().transition(.scale(scale: 0.96).combined(with: .opacity))
+        }
         #if DEV_ESCAPE
         if model.showDevPanel { DevPanel().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(24) }
         #endif

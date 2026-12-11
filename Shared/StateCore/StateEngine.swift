@@ -142,6 +142,13 @@ public final class StateEngine {
         if state.phase == .studying || state.phase == .testing { checkPrayer() }
         switch state.phase {
         case .studying, .testing:
+            if let offer = state.breakOfferAt, state.phase == .studying {
+                // ما جاوب على سؤال البريك: يبدأ البريك لحاله (بس والشاشة شغالة ومو وقت صلاة).
+                if now.timeIntervalSince(offer) >= Self.breakOfferSeconds && canStartBreakNow {
+                    startBreak()
+                }
+                return
+            }
             let counted = countedSeconds(delta: delta)
             state.studySecondsSinceBreak += counted
             state.pendingStatsSeconds += counted
@@ -154,7 +161,7 @@ public final class StateEngine {
             if state.studySecondsSinceBreak >= settings.studyMinutes * 60 {
                 // البريك ما يبدأ والشاشة مطفية أو الجهاز مقفل أو نايم، ولا والعداد واقف:
                 // يستنى لين ترجع، وأول ما ترجع يبدأ.
-                if state.phase == .studying && canStartBreakNow { startBreak() } else { state.breakDue = true }
+                if state.phase == .studying && canStartBreakNow { offerBreak() } else { state.breakDue = true }
             }
         case .shortBreak, .longBreak, .meal, .paused:
             if let end = state.awayEndsAt, now >= end { returnFromAway() }
@@ -209,6 +216,7 @@ public final class StateEngine {
 
     private func endPrayerLock() {
         state.prayerLock = nil
+        refreshBreakOffer()
         state.lastActivityAt = now
         state.pendingStatsSeconds = 0
         save()
@@ -264,6 +272,7 @@ public final class StateEngine {
         state.studyPaused = nil
         state.lastActivityAt = now
         state.pendingStatsSeconds = 0
+        refreshBreakOffer()
         save()
     }
 
@@ -277,6 +286,8 @@ public final class StateEngine {
             guard state.screenOffAt != nil else { return }
             state.screenOffAt = nil
             if state.idlePromptAt == nil, state.studyPaused != true { state.lastActivityAt = now }
+            // سؤال البريك يرجع يعطيك وقتك كامل لما ترجع للجهاز.
+            if state.breakOfferAt != nil { state.breakOfferAt = now }
         }
         save()
     }
@@ -474,7 +485,69 @@ public final class StateEngine {
         state.screenOffAt == nil && state.idlePromptAt == nil && state.studyPaused != true && state.prayerLock == nil
     }
 
+    /// كم ثانية يستنى سؤال «البريك الحين ولا للرصيد؟» قبل ما يبدأ البريك لحاله.
+    public static let breakOfferSeconds: TimeInterval = 120
+
+    /// وقت البريك: يسأل الطالب أول. لو الرصيد مليان ما فيه خيار، يبدأ البريك على طول.
+    private func offerBreak() {
+        guard breakBank < Self.maxBankSeconds else { startBreak(); return }
+        if state.breakOfferAt == nil {
+            commitIfActive()
+            state.breakOfferAt = now
+        }
+        state.breakDue = true
+        save()
+    }
+
+    public var isBreakOfferPending: Bool { state.breakOfferAt != nil && state.phase == .studying }
+
+    /// كم باقي على بداية البريك لحاله لو ما جاوب.
+    public var breakOfferRemaining: TimeInterval? {
+        guard isBreakOfferPending, let at = state.breakOfferAt else { return nil }
+        return max(0, Self.breakOfferSeconds - now.timeIntervalSince(at))
+    }
+
+    /// بعد صلاة أو «رجعت أذاكر»: السؤال يرجع يعطيك وقتك كامل.
+    private func refreshBreakOffer() {
+        if state.breakOfferAt != nil { state.breakOfferAt = now }
+    }
+
+    /// جواب سؤال البريك: true = خذه الحين، false = حطه في الرصيد.
+    public func answerBreakOffer(takeNow: Bool) throws {
+        guard isBreakOfferPending else { throw EngineError.notAllowedNow }
+        if takeNow || breakBank >= Self.maxBankSeconds {
+            startBreak()
+            return
+        }
+        state.breakOfferAt = nil
+        commitIfActive()
+        state.breaksToday += 1
+        let long = state.breaksToday % max(1, settings.longBreakEvery) == 0
+        addToBank((long ? settings.longBreakMinutes : settings.shortBreakMinutes) * 60)
+        state.studySecondsSinceBreak = 0
+        state.breakDue = false
+        state.lastActivityAt = now
+        state.idlePromptAt = nil
+        startHourGoal()
+        save()
+    }
+
+    /// يمدد البريك الحالي من الرصيد، متى ما بغى.
+    public var canExtendBreak: Bool {
+        (state.phase == .shortBreak || state.phase == .longBreak) && breakBank >= 60 && state.awayEndsAt != nil
+    }
+
+    public func extendBreak(minutes: Double) throws {
+        let secs = minutes * 60
+        guard canExtendBreak, minutes >= 1, secs <= breakBank + 1, let end = state.awayEndsAt else { throw EngineError.notAllowedNow }
+        state.breakBank = max(0, breakBank - secs)
+        state.awayEndsAt = max(end, now).addingTimeInterval(secs)
+        state.lastMinuteWarned = false
+        save()
+    }
+
     private func startBreak() {
+        state.breakOfferAt = nil
         commitIfActive()
         state.breaksToday += 1
         let long = state.breaksToday % max(1, settings.longBreakEvery) == 0
@@ -486,6 +559,8 @@ public final class StateEngine {
     }
 
     private func beginAway(kind: EventKind, minutes: Double) {
+        // أي بريك أو أكل أو إيقاف يقفل سؤال البريك؛ لو باقي البريك مستحق يرجع السؤال بعدها.
+        state.breakOfferAt = nil
         state.awayStartedAt = now
         state.awayEndsAt = now.addingTimeInterval(minutes * 60)
         state.lastMinuteWarned = false
@@ -591,6 +666,7 @@ public final class StateEngine {
         }
         state.studySecondsSinceBreak = 0
         state.breakDue = false
+        state.breakOfferAt = nil
         addToBank(add)
         startHourGoal()
         save()
@@ -688,6 +764,7 @@ public final class StateEngine {
         state.activeTest = ActiveTest(attemptId: id, lessonKey: lessonKey, isReview: isReview, isPractice: practice ? true : nil,
                                       questionKeys: items.map(\.key), startedAt: now)
         state.phase = .testing
+        state.breakOfferAt = nil
         state.events.append(EventRecord(kind: .test, start: now, end: nil))
         state.lastActivityAt = now
         return TestPaper(attemptId: id, lessonKey: lessonKey, isReview: isReview, isPractice: practice ? true : nil, questions: items)
@@ -807,8 +884,8 @@ public final class StateEngine {
             finish(.allLessonsDone)
             finished = true
         } else if state.breakDue || state.studySecondsSinceBreak >= breakThreshold {
-            startBreak()
-            breakStarted = true
+            offerBreak()
+            breakStarted = state.phase == .shortBreak || state.phase == .longBreak
         }
         save()
         return TestResult(lessonKey: active.lessonKey, isReview: active.isReview, isPractice: active.isPractice, score: score, correctCount: correctCount,
@@ -828,7 +905,7 @@ public final class StateEngine {
                                           startedAt: active.startedAt, duration: now.timeIntervalSince(active.startedAt),
                                           score: nil, wrongQuestionKeys: [], submitted: false))
         endTestPhase()
-        if state.breakDue || state.studySecondsSinceBreak >= breakThreshold { startBreak() }
+        if state.breakDue || state.studySecondsSinceBreak >= breakThreshold { offerBreak() }
         save()
     }
 

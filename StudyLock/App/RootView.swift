@@ -54,11 +54,11 @@ struct RootView: View {
             .onTapGesture { model.closeGuardian() }
             GuardianView()
                 .padding(30)
-                .transition(.scale(scale: 0.96).combined(with: .opacity))
+                .transition(Motion.pop)
         }
         if model.mealConfirm {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.mealConfirm = false }
-            MealConfirmView().transition(.scale(scale: 0.96).combined(with: .opacity))
+            MealConfirmView().transition(Motion.pop)
         }
         if model.searchOpen && model.state.phase.isLocked && model.test == nil {
             Color.black.opacity(0.25).ignoresSafeArea().onTapGesture { model.searchOpen = false }
@@ -72,19 +72,19 @@ struct RootView: View {
                 model.settingsOpen = false
                 if model.settingsGuardian { model.settingsGuardian = false; model.guardianToken = nil }
             }
-            SettingsView().transition(.scale(scale: 0.96).combined(with: .opacity))
+            SettingsView().transition(Motion.pop)
         }
         if model.flashcardsOpen && model.state.phase.isLocked && model.test == nil {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.flashcardsOpen = false }
-            FlashcardsView().transition(.scale(scale: 0.96).combined(with: .opacity))
+            FlashcardsView().transition(Motion.pop)
         }
         if model.historyOpen && model.state.phase.isLocked && model.test == nil {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.historyOpen = false }
-            TestHistoryView().transition(.scale(scale: 0.96).combined(with: .opacity))
+            TestHistoryView().transition(Motion.pop)
         }
         if let key = model.lessonReportShown, model.state.phase.isLocked {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.lessonReportShown = nil }
-            LessonReportCard(lessonKey: key).transition(.scale(scale: 0.96).combined(with: .opacity))
+            LessonReportCard(lessonKey: key).transition(Motion.pop)
         }
         if let t = model.toast {
             Label(t, systemImage: "checkmark.circle")
@@ -115,12 +115,12 @@ struct RootView: View {
         }
         if model.state.phase == .studying && model.state.idlePromptAt != nil && model.test == nil && !model.showGuardian {
             Color.black.opacity(0.4).ignoresSafeArea()
-            PresencePrompt().transition(.scale(scale: 0.96).combined(with: .opacity))
+            PresencePrompt().transition(Motion.pop)
         }
         if model.state.phase == .studying && model.state.breakOfferAt != nil && model.state.prayerLock == nil
             && model.state.idlePromptAt == nil && model.test == nil && !model.showGuardian {
             Color.black.opacity(0.4).ignoresSafeArea().transition(.opacity)
-            BreakOfferPrompt().transition(.scale(scale: 0.96).combined(with: .opacity))
+            BreakOfferPrompt().transition(Motion.pop)
         }
         #if DEV_ESCAPE
         if model.showDevPanel { DevPanel().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(24) }

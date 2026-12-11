@@ -57,8 +57,7 @@ struct LessonSidebar: View {
             HStack(spacing: 14) {
                 ZStack {
                     WaterTank(fraction: max(fraction, 0.04), cornerRadius: 18)
-                    CountUp(target: fraction * 100, suffix: "%").font(MojFont.display(20, .semibold))
-                        .foregroundStyle(fraction >= 0.5 ? Color.white : tint.text)
+                    TankPercent(fraction: fraction, tint: tint, size: 20)
                 }
                 .frame(width: 72, height: 72)
                 VStack(alignment: .leading, spacing: 4) {
@@ -226,7 +225,7 @@ struct LessonPane: View {
                     header
                     if model.dueCount > 0 && !model.dueBannerHidden && ref.subject.hasTests { dueBanner }
                 }
-                Group {
+                ZStack {
                     if model.mode == .pdf { pdfPane.transition(.opacity) } else { webPane.transition(.opacity) }
                 }
                 .frame(maxHeight: .infinity)

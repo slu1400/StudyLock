@@ -774,7 +774,7 @@ final class EngineTests: XCTestCase {
     }
 
     func testOneTimeGrantWithFixedMinutes() throws {
-        engine.oneTimeGrants = [("g40", engine.now.addingTimeInterval(86400), 40 * 60)]
+        engine.oneTimeGrants = [("g40", engine.now.addingTimeInterval(86400), TimeInterval(40 * 60))]
         try start()
         run(seconds: 3)
         XCTAssertEqual(engine.breakBank, 40 * 60, accuracy: 1)

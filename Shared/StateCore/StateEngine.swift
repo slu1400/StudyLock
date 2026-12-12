@@ -42,6 +42,12 @@ public final class StateEngine {
         self.now = clock.wallNow
         self.now = protectedNow(delta: 0)
         state.currentPage = nil
+        // الجهاز طفى (أو التطبيق انقفل) وسط بريك: اللي ما استخدمته من البريك يرجع لرصيدك كامل،
+        // وما ينحسب عليك وقت الجهاز وهو مطفي.
+        if let saved = state.lastSavedAt, now.timeIntervalSince(saved) > 30,
+           state.phase == .shortBreak || state.phase == .longBreak {
+            endBreakAfterShutdown(savedAt: saved)
+        }
         // الجهاز كان مطفي أو التطبيق كان مسكّر: الوقت هذا ما ينحسب مذاكرة.
         if let saved = state.lastSavedAt, now.timeIntervalSince(saved) > 30, state.phase.isLocked {
             state.events.append(EventRecord(kind: .shutdown, start: saved, end: now))
@@ -575,16 +581,13 @@ public final class StateEngine {
 
     private func returnFromAway() {
         let fromBank = state.bankBreak == true
-        if fromBank, let end = state.awayEndsAt, end > now {
-            // رجعت قبل ما يخلص بريك الرصيد: الباقي يرجع للرصيد.
-            addToBank(end.timeIntervalSince(now))
+        let anyBreak = state.phase == .shortBreak || state.phase == .longBreak
+        if (fromBank || anyBreak), let end = state.awayEndsAt, end > now {
+            // «رجعني» قبل ما يخلص البريك: الباقي منه يرجع لرصيدك كامل وما يضيع (بدون حد أعلى).
+            refundToBank(end.timeIntervalSince(now))
         }
         state.bankBreak = nil
-        let wasBreak = (state.phase == .shortBreak || state.phase == .longBreak) && !fromBank
-        if wasBreak, let end = state.awayEndsAt, end > now {
-            // «رجعني» قبل ما يخلص البريك: الباقي منه يرجع لرصيدك وما يضيع.
-            addToBank(end.timeIntervalSince(now))
-        }
+        let wasBreak = anyBreak && !fromBank
         closeOpenAwayEvent()
         state.awayStartedAt = nil
         state.awayEndsAt = nil
@@ -634,6 +637,35 @@ public final class StateEngine {
         state.breakBank = max(breakBank, min(Self.maxBankSeconds, breakBank + max(0, secs)))
     }
 
+    /// يرجّع وقت كان في رصيدك أصلاً (باقي بريك ما استخدمته): بدون حد أعلى، عشان ما يضيع منه شي.
+    private func refundToBank(_ secs: TimeInterval) {
+        guard secs > 0 else { return }
+        state.breakBank = breakBank + secs
+        state.lastBankRefund = BankRefund(seconds: secs, at: now)
+    }
+
+    /// الجهاز طفى وسط بريك: البريك يوقف عند آخر حفظ، والباقي منه يرجع للرصيد، وترجع للمذاكرة.
+    private func endBreakAfterShutdown(savedAt saved: Date) {
+        let left = max(0, (state.awayEndsAt ?? saved).timeIntervalSince(saved))
+        let wasBank = state.bankBreak == true
+        if let i = state.events.lastIndex(where: { [.shortBreak, .longBreak].contains($0.kind) && $0.end == nil }) {
+            state.events[i].end = saved
+        }
+        refundToBank(left)
+        state.bankBreak = nil
+        state.awayStartedAt = nil
+        state.awayEndsAt = nil
+        state.phase = .studying
+        state.lastActivityAt = now
+        state.idlePromptAt = nil
+        state.pendingStatsSeconds = 0
+        if !wasBank {
+            state.studySecondsSinceBreak = 0
+            startHourGoal()
+        }
+        save()
+    }
+
     /// البريك الجاي (أو اللي بدأ للتو) يتأجل وينضاف لرصيدك: قبله بخمس دقايق، أو في أول دقيقتين منه.
     public var canPostponeBreak: Bool {
         guard breakBank < Self.maxBankSeconds else { return false }
@@ -673,8 +705,11 @@ public final class StateEngine {
     }
 
     /// تعويض لمرة وحدة: البريك الطويل اللي ضاع لما بدأ والجهاز نايم ورجعت منه (ديسمبر ٢٠٢٦).
-    public static let defaultOneTimeGrants: [(id: String, until: Date)] = [
-        ("2026-12-lost-long-break", Date(timeIntervalSince1970: 1_798_761_600)),   // لين ١ يناير ٢٠٢٧
+    /// وتعويض ١٢ ديسمبر ٢٠٢٦: ٤٠ دقيقة رصيد ضاعت لما طفى الجهاز وسط بريك الرصيد.
+    /// `seconds` فاضية = بريك طويل.
+    public static let defaultOneTimeGrants: [(id: String, until: Date, seconds: TimeInterval?)] = [
+        ("2026-12-lost-long-break", Date(timeIntervalSince1970: 1_798_761_600), nil),   // لين ١ يناير ٢٠٢٧
+        ("2026-12-12-bank-lost-on-shutdown", Date(timeIntervalSince1970: 1_798_761_600), 40 * 60),
     ]
 
     /// الاختبارات تفضّيها.
@@ -685,7 +720,7 @@ public final class StateEngine {
         var applied = state.grantsApplied ?? []
         var changed = false
         for g in oneTimeGrants where !applied.contains(g.id) && now < g.until {
-            state.breakBank = breakBank + settings.longBreakMinutes * 60
+            state.breakBank = breakBank + (g.seconds ?? settings.longBreakMinutes * 60)
             applied.append(g.id)
             changed = true
         }

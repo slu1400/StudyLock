@@ -764,13 +764,81 @@ final class EngineTests: XCTestCase {
     }
 
     func testOneTimeGrantAddsALongBreakOnce() throws {
-        engine.oneTimeGrants = [("test-grant", engine.now.addingTimeInterval(86400))]
+        engine.oneTimeGrants = [("test-grant", engine.now.addingTimeInterval(86400), nil)]
         try start()
         run(seconds: 5)
         XCTAssertEqual(engine.breakBank, engine.settings.longBreakMinutes * 60, accuracy: 1)
         run(seconds: 5)
         XCTAssertEqual(engine.breakBank, engine.settings.longBreakMinutes * 60, accuracy: 1)
         XCTAssertEqual(engine.state.grantsApplied, ["test-grant"])
+    }
+
+    func testOneTimeGrantWithFixedMinutes() throws {
+        engine.oneTimeGrants = [("g40", engine.now.addingTimeInterval(86400), 40 * 60)]
+        try start()
+        run(seconds: 3)
+        XCTAssertEqual(engine.breakBank, 40 * 60, accuracy: 1)
+    }
+
+    func testDefaultGrantsIncludeLostBankAfterShutdown() {
+        XCTAssertTrue(StateEngine.defaultOneTimeGrants.contains { $0.id == "2026-12-12-bank-lost-on-shutdown" && $0.seconds == 40 * 60 })
+    }
+
+    /// يشغّل الحارس من جديد على نفس الملف بعد ما الجهاز يطفى `off` ثانية.
+    func restart(store: MemoryStateStore, after off: TimeInterval) {
+        clock.powerOff(for: off)
+        engine = StateEngine(catalog: Self.catalog(), answers: Self.answers, clock: clock, store: store,
+                             questions: Self.questions)
+        engine.oneTimeGrants = []
+    }
+
+    func testBankBreakSurvivesShutdown() throws {
+        let store = MemoryStateStore()
+        engine = StateEngine(catalog: Self.catalog(), answers: Self.answers, clock: clock, store: store, questions: Self.questions)
+        engine.oneTimeGrants = []
+        try start()
+        var st = engine.state
+        st.breakBank = 40 * 60
+        engine.adopt(st, now: engine.now)
+        try engine.takeBankBreak(minutes: 40)
+        XCTAssertEqual(engine.breakBank, 0, accuracy: 1)
+        run(seconds: 5 * 60, active: false)   // استخدم ٥ دقايق
+        engine.save()
+        restart(store: store, after: 3 * 3600)  // الجهاز طفى ٣ ساعات
+        XCTAssertEqual(engine.state.phase, .studying)
+        XCTAssertEqual(engine.breakBank, 35 * 60, accuracy: 2, "ينخصم بس اللي استخدمته")
+        XCTAssertEqual(engine.state.lastBankRefund?.seconds ?? 0, 35 * 60, accuracy: 2)
+        XCTAssertNil(engine.state.bankBreak)
+        XCTAssertEqual(store.saved?.breakBank ?? 0, 35 * 60, accuracy: 2, "انحفظ على طول")
+        // تشغيل ثاني ما يكرر الإرجاع.
+        restart(store: store, after: 60)
+        XCTAssertEqual(engine.breakBank, 35 * 60, accuracy: 2)
+    }
+
+    func testRegularBreakRemainderGoesToBankAfterShutdown() throws {
+        let store = MemoryStateStore()
+        engine = StateEngine(catalog: Self.catalog(), answers: Self.answers, clock: clock, store: store, questions: Self.questions)
+        engine.oneTimeGrants = []
+        try start()
+        run(seconds: Int(engine.breakThreshold))
+        try engine.answerBreakOffer(takeNow: true)
+        let total = engine.awayRemaining ?? 0
+        run(seconds: 60, active: false)
+        engine.save()
+        restart(store: store, after: 7200)
+        XCTAssertEqual(engine.state.phase, .studying)
+        XCTAssertEqual(engine.breakBank, total - 60, accuracy: 2)
+    }
+
+    func testReturnEarlyRefundIsNotCappedForBankBreak() throws {
+        try start()
+        var st = engine.state
+        st.breakBank = StateEngine.maxBankSeconds
+        engine.adopt(st, now: engine.now)
+        try engine.takeBankBreak(minutes: 60)
+        run(seconds: 60, active: false)
+        try engine.endAwayEarly()
+        XCTAssertEqual(engine.breakBank, StateEngine.maxBankSeconds - 60, accuracy: 2)
     }
 
     func testCarryOverWhenYesterdaysShareIsNotDone() throws {

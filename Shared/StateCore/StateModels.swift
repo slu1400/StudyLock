@@ -202,6 +202,8 @@ public struct CoreState: Codable, Sendable {
     public var prayersLocked: [String]?
     /// تعويضات لمرة وحدة انضافت للرصيد (عشان ما تتكرر).
     public var grantsApplied: [String]?
+    /// آخر مرة رجع وقت للرصيد من بريك ما كمل (رجعني أو طفى الجهاز)، عشان التنبيه.
+    public var lastBankRefund: BankRefund?
 
     // الإحصائيات
     public var events: [EventRecord] = []
@@ -407,4 +409,11 @@ public enum EngineError: Error, Codable, Equatable, Sendable {
     case pagesIncomplete(remaining: Int)
     case lessonTimeShort(remainingSeconds: Int)
     case notConfigured
+}
+
+/// وقت رجع لرصيد البريك من بريك ما كمل.
+public struct BankRefund: Codable, Hashable, Sendable {
+    public var seconds: Double
+    public var at: Date
+    public init(seconds: Double, at: Date) { self.seconds = seconds; self.at = at }
 }

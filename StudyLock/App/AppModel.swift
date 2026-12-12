@@ -243,6 +243,7 @@ final class AppModel {
             sync()
         }
         checkDailyGoal()
+        announceBankChanges()
         updatePresence()
         checkScreenState()
     }
@@ -605,6 +606,24 @@ final class AppModel {
         showToast("حققت هدفك اليومي")
     }
 
+    /// تنبيه لما يرجع وقت لرصيدك لحاله: بريك انقطع لأن الجهاز طفى، أو تعويض.
+    private func announceBankChanges() {
+        let d = UserDefaults.standard
+        let bank = AR.minutesWord(Int(((core?.breakBank ?? 0) / 60).rounded()))
+        if let r = state.lastBankRefund, r.seconds >= 30 {
+            let stamp = "\(r.at.timeIntervalSince1970)"
+            if d.string(forKey: "moj.bankRefundSeen") != stamp {
+                d.set(stamp, forKey: "moj.bankRefundSeen")
+                showToast("الجهاز طفى وسط البريك: رجع \(AR.minutesWord(Int((r.seconds / 60).rounded()))) لرصيدك، ورصيدك صار \(bank)")
+            }
+        }
+        let grant = "2026-12-12-bank-lost-on-shutdown"
+        if state.grantsApplied?.contains(grant) == true, !d.bool(forKey: "moj.grantSeen.\(grant)") {
+            d.set(true, forKey: "moj.grantSeen.\(grant)")
+            showToast("رجعت لك الـ٤٠ دقيقة اللي ضاعت، ورصيدك صار \(bank)")
+        }
+    }
+
     func showToast(_ text: String) {
         toastTask?.cancel()
         withAnimation(Motion.out(0.5)) { toast = text }
@@ -814,6 +833,9 @@ final class AppModel {
         let bankBefore = core?.breakBank ?? 0
         do {
             try perform { try $0.endAwayEarly() }
+            if let r = core?.state.lastBankRefund {
+                UserDefaults.standard.set("\(r.at.timeIntervalSince1970)", forKey: "moj.bankRefundSeen")
+            }
             let added = (core?.breakBank ?? 0) - bankBefore
             if wasBreak, added >= 30 {
                 showToast("رجع \(AR.minutesWord(Int((added / 60).rounded()))) لرصيدك، ورصيدك صار \(AR.minutesWord(Int(((core?.breakBank ?? 0) / 60).rounded())))")

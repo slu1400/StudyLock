@@ -710,6 +710,7 @@ public final class StateEngine {
     public static let defaultOneTimeGrants: [(id: String, until: Date, seconds: TimeInterval?)] = [
         ("2026-12-lost-long-break", Date(timeIntervalSince1970: 1_798_761_600), nil),   // لين ١ يناير ٢٠٢٧
         ("2026-12-12-bank-lost-on-shutdown", Date(timeIntervalSince1970: 1_798_761_600), 40 * 60),
+        ("2026-12-13-bank-lost-20", Date(timeIntervalSince1970: 1_798_761_600), 20 * 60),
     ]
 
     /// الاختبارات تفضّيها.

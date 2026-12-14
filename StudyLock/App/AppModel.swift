@@ -617,7 +617,7 @@ final class AppModel {
                 showToast("الجهاز طفى وسط البريك: رجع \(AR.minutesWord(Int((r.seconds / 60).rounded()))) لرصيدك، ورصيدك صار \(bank)")
             }
         }
-        for (grant, text) in [("2026-12-12-bank-lost-on-shutdown", "الـ٤٠ دقيقة"), ("2026-12-13-bank-lost-20", "الـ٢٠ دقيقة")]
+        for (grant, text) in [("2026-12-12-bank-lost-on-shutdown", "الـ٤٠ دقيقة"), ("2026-12-13-bank-lost-20", "الـ٢٠ دقيقة"), ("2026-12-14-bank-lost-60", "الساعة")]
         where state.grantsApplied?.contains(grant) == true && !d.bool(forKey: "moj.grantSeen.\(grant)") {
             d.set(true, forKey: "moj.grantSeen.\(grant)")
             showToast("رجعت لك \(text) اللي ضاعت، ورصيدك صار \(bank)")
